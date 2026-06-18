@@ -51,6 +51,17 @@ function vec3(value: Vec3): string {
   return `${formatNumber(value[0])}, ${formatNumber(value[1])}, ${formatNumber(value[2])}`;
 }
 
+function pointAxisBounds(axis: number): { min: number; max: number } {
+  if (axis === 1) {
+    return { min: -2, max: 6 };
+  }
+  return { min: -6, max: 6 };
+}
+
+function clampToSlider(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
 export function createPointInspector(
   initialValues: PointInspectorValues,
   callbacks: PointInspectorCallbacks,
@@ -76,22 +87,38 @@ export function createPointInspector(
   const worldEditor = document.createElement('div');
   worldEditor.className = 'point-coordinate-grid';
   const worldInputs = [0, 1, 2].map((axis) => {
+    const bounds = pointAxisBounds(axis);
     const label = document.createElement('label');
     label.className = 'point-coordinate-field';
     const text = document.createElement('span');
     text.textContent = axis === 0 ? 'Pw.x' : axis === 1 ? 'Pw.y' : 'Pw.z';
+    const controls = document.createElement('span');
+    controls.className = 'point-coordinate-controls';
+    const range = document.createElement('input');
+    range.type = 'range';
+    range.step = '0.05';
+    range.min = String(bounds.min);
+    range.max = String(bounds.max);
     const input = document.createElement('input');
+    input.className = 'field-number';
     input.type = 'number';
     input.step = '0.05';
+    range.addEventListener('input', () => {
+      const value = Number(range.value);
+      if (Number.isFinite(value) && select.value) {
+        callbacks.onWorldChange(select.value, axis as 0 | 1 | 2, value);
+      }
+    });
     input.addEventListener('input', () => {
       const value = Number(input.value);
       if (Number.isFinite(value) && select.value) {
         callbacks.onWorldChange(select.value, axis as 0 | 1 | 2, value);
       }
     });
-    label.append(text, input);
+    controls.append(range, input);
+    label.append(text, controls);
     worldEditor.append(label);
-    return input;
+    return { input, range };
   });
   section.append(worldEditor);
 
@@ -128,10 +155,15 @@ export function createPointInspector(
     projectionInput.checked = values.showProjectedPoint;
 
     for (let axis = 0; axis < worldInputs.length; axis += 1) {
-      const input = worldInputs[axis];
+      const { input, range } = worldInputs[axis];
+      const bounds = pointAxisBounds(axis);
       input.disabled = !point;
+      range.disabled = !point;
       if (document.activeElement !== input) {
         input.value = point ? String(formatNumber(point.world[axis])) : '';
+      }
+      if (document.activeElement !== range) {
+        range.value = point ? String(clampToSlider(point.world[axis], bounds.min, bounds.max)) : '0';
       }
     }
   }

@@ -131,7 +131,22 @@ select {
   min-width: 0;
 }
 
-.field input,
+.field-controls {
+  display: grid;
+  grid-template-columns: minmax(90px, 1fr) 86px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.field input[type="range"],
+.point-coordinate-controls input[type="range"] {
+  width: 100%;
+  min-width: 0;
+  accent-color: #2f7dd3;
+}
+
+.field input[type="number"],
 .point-select {
   width: 100%;
   min-width: 0;
@@ -142,10 +157,14 @@ select {
   color: #18202f;
 }
 
-.field input:focus,
+.field input[type="number"]:focus,
 .point-select:focus {
   border-color: #2f7dd3;
   outline: 2px solid rgba(47, 125, 211, 0.18);
+}
+
+.field-number {
+  text-align: right;
 }
 
 .checkbox-field {
@@ -306,8 +325,8 @@ button:hover {
 
 .point-coordinate-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: 1fr;
+  gap: 7px;
   margin-bottom: 10px;
 }
 
@@ -318,7 +337,15 @@ button:hover {
   font-size: 0.74rem;
 }
 
-.point-coordinate-field input {
+.point-coordinate-controls {
+  display: grid;
+  grid-template-columns: minmax(90px, 1fr) 82px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.point-coordinate-field input[type="number"] {
   width: 100%;
   min-width: 0;
   border: 1px solid #cfd7e6;
