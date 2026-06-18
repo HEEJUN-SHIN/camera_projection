@@ -129,21 +129,21 @@ app.innerHTML = `
               <span class="help-tooltip">+u and +v directions drawn on the near image plane. The axis origin is where the principal-point ray meets the plane.</span>
             </div>
             <div class="observer-help-row">
-              <input type="checkbox" class="helper-toggle" data-helper="sensorPlane" aria-label="Toggle sensor plane" checked>
+              <input type="checkbox" class="helper-toggle" data-helper="sensorPlane" aria-label="Toggle sensor plane">
               <span class="legend-swatch legend-sensor"></span>
               <span>Sensor plane</span>
               <button type="button" class="help-dot" aria-label="Sensor plane explanation">?</button>
               <span class="help-tooltip">Physical sensor plane behind the optical center. Its size comes from Sensor W/H and is scaled for display.</span>
             </div>
             <div class="observer-help-row">
-              <input type="checkbox" class="helper-toggle" data-helper="sensorAxes" aria-label="Toggle sensor axes" checked>
+              <input type="checkbox" class="helper-toggle" data-helper="sensorAxes" aria-label="Toggle sensor axes">
               <span class="legend-swatch legend-sensor-axis"></span>
               <span>Sensor axes</span>
               <button type="button" class="help-dot" aria-label="Sensor axes explanation">?</button>
               <span class="help-tooltip">Physical sensor +x and +y directions in the sensor plane. They correspond to image right and image down.</span>
             </div>
             <div class="observer-help-row">
-              <input type="checkbox" class="helper-toggle" data-helper="focalLength" aria-label="Toggle focal length" checked>
+              <input type="checkbox" class="helper-toggle" data-helper="focalLength" aria-label="Toggle focal length">
               <span class="legend-swatch legend-focal"></span>
               <span>Focal length</span>
               <button type="button" class="help-dot" aria-label="Focal length explanation">?</button>
@@ -302,9 +302,9 @@ function makeDefaultHelperVisibility(): CameraRigHelperVisibility {
     imagePlane: true,
     normalizedImagePlane: true,
     imageAxes: true,
-    sensorPlane: true,
-    sensorAxes: true,
-    focalLength: true,
+    sensorPlane: false,
+    sensorAxes: false,
+    focalLength: false,
     frustum: true,
     rays: true,
   };
