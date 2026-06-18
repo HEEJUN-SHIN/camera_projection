@@ -7,6 +7,11 @@ The app shows the same calibrated scene from two views:
 - Observer View: an external 3D view of the camera, frustum, helper planes, rays, and world objects.
 - Camera Image View: the rendered image produced by the calibrated camera.
 
+It is organized as a set of labs. The current labs are:
+
+- `Camera Parameter Edit`: camera calibration and projection inspection
+- `Render Lab`: independent rendering playground for comparing WebGL reference output with future CPU rendering modes
+
 ## Run Locally
 
 ```bash
@@ -59,6 +64,8 @@ The parameter editor is below the views and is split into focused panels:
 - `Camera Pose (World)`: world-space camera center and yaw/pitch/roll
 - `Point Inspector`: user-defined world points and their projection values
 - `Matrix Inspector`: computed `K`, `R`, `t`, `[R | t]`, and WebGL matrices
+
+The `Render Lab` keeps the same split view layout, but its Camera Image View includes a render-mode selector. For now, `WebGL Reference` is the active renderer; CPU projection, CPU rasterization, depth, and barycentric modes are reserved as next steps.
 
 Observer helpers can be toggled individually:
 

@@ -6,7 +6,9 @@
 
 앱 shell은 lab을 하나씩 mount하는 구조입니다.
 
-현재 등록된 lab은 `Calibration Lab` 하나이고, 앞으로 rasterization, projection distortion, 3DGS 관련 시각화 같은 lab을 추가할 수 있습니다.
+현재 등록된 lab은 `Calibration Lab`과 `Render Lab`입니다.
+
+앞으로 projection distortion, 3DGS 관련 시각화 같은 lab을 같은 방식으로 추가할 수 있습니다.
 
 각 lab은 자기 canvas/view/control을 만들고, lab이 바뀔 때는 `dispose()`로 렌더 루프와 WebGL 리소스를 정리합니다.
 
@@ -28,6 +30,16 @@ Camera Parameter Edit는 성격이 다른 값을 분리해서 보여줍니다.
 - Camera Pose (World): world 기준 카메라 위치와 회전
 - Point Inspector: world point와 projection 검사
 - Matrix Inspector: 계산된 행렬 확인
+
+Render Lab은 같은 split view 구성을 사용하지만 목적이 다릅니다.
+
+- Observer View: 렌더링 대상 scene과 calibrated camera helper 확인
+- Camera Image View: 선택한 render mode의 결과 확인
+- Render Lab Controls: render mode, scene display option, camera, pipeline, pixel inspector 확인
+
+현재 Render Lab에서 실제 픽셀을 그리는 모드는 `WebGL Reference`입니다.
+
+`CPU Projection`, `CPU Raster`, `Depth Buffer`, `Barycentric`은 앞으로 직접 구현할 CPU rendering pipeline을 위한 자리입니다.
 
 ## 렌더링 파이프라인
 
