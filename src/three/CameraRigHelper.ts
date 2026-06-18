@@ -1,0 +1,148 @@
+import * as THREE from 'three';
+import { extrinsicToPose, makeCameraToWorldCvMatrix, scaleVec3, transposeMatrix3 } from '../camera/extrinsic';
+import { getIntrinsicParameters } from '../camera/intrinsic';
+import { unprojectPixelToCameraRay } from '../camera/unprojection';
+import type { CameraExtrinsicCv, Matrix3, Matrix4, Vec3 } from '../camera/types';
+import { createImagePlaneMesh, createImagePlaneOutline, makeImagePlaneCameraPoints } from './ImagePlaneHelper';
+import { createArrow, createLineSegments } from './ProjectionRayHelper';
+import { setThreeMatrix4FromRowMajor } from './matrix';
+
+export interface CameraRigHelperUpdate {
+  K: Matrix3;
+  width: number;
+  height: number;
+  near: number;
+  far: number;
+  extrinsic: CameraExtrinsicCv;
+}
+
+function disposeObject(object: THREE.Object3D): void {
+  object.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (mesh.geometry) {
+      mesh.geometry.dispose();
+    }
+    const material = mesh.material as THREE.Material | THREE.Material[] | undefined;
+    if (Array.isArray(material)) {
+      material.forEach((entry) => entry.dispose());
+    } else if (material) {
+      material.dispose();
+    }
+  });
+}
+
+function addScaled(a: Vec3, b: Vec3, scale: number): Vec3 {
+  return [a[0] + b[0] * scale, a[1] + b[1] * scale, a[2] + b[2] * scale];
+}
+
+function add3(a: Vec3, b: Vec3, c: Vec3): Vec3 {
+  return [a[0] + b[0] + c[0], a[1] + b[1] + c[1], a[2] + b[2] + c[2]];
+}
+
+function worldPointFromCameraPoint(center: Vec3, cameraToWorldRotationCv: Matrix3, pointCameraCv: Vec3): Vec3 {
+  const xAxisWorld: Vec3 = [cameraToWorldRotationCv[0], cameraToWorldRotationCv[3], cameraToWorldRotationCv[6]];
+  const yAxisWorld: Vec3 = [cameraToWorldRotationCv[1], cameraToWorldRotationCv[4], cameraToWorldRotationCv[7]];
+  const zAxisWorld: Vec3 = [cameraToWorldRotationCv[2], cameraToWorldRotationCv[5], cameraToWorldRotationCv[8]];
+  return add3(
+    addScaled(center, xAxisWorld, pointCameraCv[0]),
+    scaleVec3(yAxisWorld, pointCameraCv[1]),
+    scaleVec3(zAxisWorld, pointCameraCv[2]),
+  );
+}
+
+function setHelperLayer(object: THREE.Object3D): void {
+  object.traverse((child) => child.layers.set(1));
+}
+
+export class CameraRigHelper {
+  readonly group = new THREE.Group();
+
+  constructor() {
+    this.group.name = 'OpenCV camera rig helpers';
+    this.group.layers.set(1);
+  }
+
+  update({ K, width, height, near, far, extrinsic }: CameraRigHelperUpdate): void {
+    for (const child of [...this.group.children]) {
+      this.group.remove(child);
+      disposeObject(child);
+    }
+
+    const { center } = extrinsicToPose(extrinsic);
+    const cameraToWorldRotationCv = transposeMatrix3(extrinsic.R);
+    const cameraToWorldCv: Matrix4 = makeCameraToWorldCvMatrix(extrinsic);
+
+    const bodyRig = new THREE.Group();
+    bodyRig.name = 'Target camera body in OpenCV pose';
+    bodyRig.matrixAutoUpdate = false;
+    setThreeMatrix4FromRowMajor(bodyRig.matrix, cameraToWorldCv);
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 0.24, 0.24),
+      new THREE.MeshBasicMaterial({ color: 0xf8fafc, wireframe: true }),
+    );
+    body.position.set(0, 0, -0.16);
+    const lens = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.09, 0.11, 0.18, 24),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, wireframe: true }),
+    );
+    lens.rotation.x = Math.PI / 2;
+    lens.position.set(0, 0, 0.12);
+    bodyRig.add(body, lens);
+    bodyRig.updateMatrixWorld(true);
+    this.group.add(bodyRig);
+
+    const xAxisWorld: Vec3 = [cameraToWorldRotationCv[0], cameraToWorldRotationCv[3], cameraToWorldRotationCv[6]];
+    const yAxisWorld: Vec3 = [cameraToWorldRotationCv[1], cameraToWorldRotationCv[4], cameraToWorldRotationCv[7]];
+    const zAxisWorld: Vec3 = [cameraToWorldRotationCv[2], cameraToWorldRotationCv[5], cameraToWorldRotationCv[8]];
+    this.group.add(createArrow(center, xAxisWorld, 0.8, 0xef4444, '+Xcv'));
+    this.group.add(createArrow(center, yAxisWorld, 0.8, 0x22c55e, '+Ycv'));
+    this.group.add(createArrow(center, zAxisWorld, 1.05, 0x3b82f6, '+Zcv'));
+
+    const imagePlaneDistance = Math.max(near * 3, 0.7);
+    const frustumDistance = Math.min(Math.max(imagePlaneDistance * 2.8, 1.8), Math.max(far * 0.35, 1.8));
+    const imagePlaneCornersWorld = makeImagePlaneCameraPoints(K, width, height, imagePlaneDistance).map((point) =>
+      worldPointFromCameraPoint(center, cameraToWorldRotationCv, point),
+    );
+    const frustumCornersWorld = makeImagePlaneCameraPoints(K, width, height, frustumDistance).map((point) =>
+      worldPointFromCameraPoint(center, cameraToWorldRotationCv, point),
+    );
+
+    this.group.add(createImagePlaneMesh(imagePlaneCornersWorld));
+    this.group.add(createImagePlaneOutline(imagePlaneCornersWorld));
+    this.group.add(
+      createLineSegments(
+        [
+          [center, frustumCornersWorld[0]],
+          [center, frustumCornersWorld[1]],
+          [center, frustumCornersWorld[2]],
+          [center, frustumCornersWorld[3]],
+          [frustumCornersWorld[0], frustumCornersWorld[1]],
+          [frustumCornersWorld[1], frustumCornersWorld[2]],
+          [frustumCornersWorld[2], frustumCornersWorld[3]],
+          [frustumCornersWorld[3], frustumCornersWorld[0]],
+        ],
+        0xf59e0b,
+        0.9,
+      ),
+    );
+
+    const { cx, cy } = getIntrinsicParameters(K);
+    const principalRay = unprojectPixelToCameraRay([cx, cy], K);
+    const principalRayWorld = worldPointFromCameraPoint(
+      center,
+      cameraToWorldRotationCv,
+      scaleVec3(principalRay, frustumDistance),
+    );
+    const cornerRayWorld = frustumCornersWorld;
+    this.group.add(createLineSegments([[center, principalRayWorld]], 0xffffff, 1));
+    this.group.add(
+      createLineSegments(
+        cornerRayWorld.map((corner) => [center, corner] as const),
+        0xa78bfa,
+        0.7,
+      ),
+    );
+
+    setHelperLayer(this.group);
+  }
+}
