@@ -3,7 +3,6 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import './style.css';
 import { makeIntrinsicMatrix } from './camera/intrinsic';
 import {
-  lookAtCameraPoseCv,
   makeCameraToWorldCvMatrix,
   poseToExtrinsic,
 } from './camera/extrinsic';
@@ -71,12 +70,6 @@ if (!app) {
 
 app.innerHTML = `
   <div class="app-shell">
-    <aside class="control-panel">
-      <header class="app-header">
-        <h1>Camera Calibration Visualizer</h1>
-      </header>
-      <div id="controlMount"></div>
-    </aside>
     <main class="stage" id="stage">
       <canvas id="webglCanvas"></canvas>
       <div class="view-grid">
@@ -128,6 +121,12 @@ app.innerHTML = `
         </section>
       </div>
     </main>
+    <aside class="control-panel">
+      <header class="app-header">
+        <h1>Camera Parameter Edit</h1>
+      </header>
+      <div id="controlMount"></div>
+    </aside>
   </div>
 `;
 
@@ -201,7 +200,7 @@ function quaternionFromEulerDegrees(eulerDeg: EulerDegrees): Quaternion {
 }
 
 function makeDefaultState(): AppState {
-  const pose = lookAtCameraPoseCv([0, 1.35, 5.7], [0, 0.72, -1.1]);
+  const eulerDeg = { yawDeg: 180, pitchDeg: 0, rollDeg: 180 };
   return {
     width: 1280,
     height: 720,
@@ -212,9 +211,9 @@ function makeDefaultState(): AppState {
     skew: 0,
     near: 0.1,
     far: 30,
-    center: pose.center,
-    quaternion: pose.quaternion,
-    eulerDeg: quaternionToEulerDegrees(pose.quaternion),
+    center: [0, 1, 5],
+    quaternion: quaternionFromEulerDegrees(eulerDeg),
+    eulerDeg,
     selectedPointId: testPoints[0]?.id ?? '',
     showPrincipalPoint: false,
     showProjectedPoint: false,

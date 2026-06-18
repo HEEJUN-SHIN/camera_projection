@@ -67,7 +67,7 @@ export function createTestScene(): TestScene {
   fill.position.set(-3, 3, 2);
   scene.add(fill);
 
-  const grid = new THREE.GridHelper(12, 24, 0x64748b, 0x334155);
+  const grid = new THREE.GridHelper(12, 12, 0x64748b, 0x334155);
   grid.name = 'Grid floor';
   scene.add(grid);
 

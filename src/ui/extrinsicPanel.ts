@@ -15,9 +15,9 @@ export interface ExtrinsicPanel {
 }
 
 const fields: Array<{ key: ExtrinsicPanelKey; label: string; step: number }> = [
-  { key: 'centerX', label: 'Cx', step: 0.05 },
-  { key: 'centerY', label: 'Cy', step: 0.05 },
-  { key: 'centerZ', label: 'Cz', step: 0.05 },
+  { key: 'centerX', label: 'Cw.x', step: 0.05 },
+  { key: 'centerY', label: 'Cw.y', step: 0.05 },
+  { key: 'centerZ', label: 'Cw.z', step: 0.05 },
   { key: 'yawDeg', label: 'Yaw', step: 1 },
   { key: 'pitchDeg', label: 'Pitch', step: 1 },
   { key: 'rollDeg', label: 'Roll', step: 1 },
@@ -29,7 +29,7 @@ export function createExtrinsicPanel(
 ): ExtrinsicPanel {
   const section = document.createElement('section');
   section.className = 'control-section';
-  section.innerHTML = '<h2>Camera Pose</h2>';
+  section.innerHTML = '<h2>Camera Pose (World)</h2>';
 
   const inputs = new Map<ExtrinsicPanelKey, HTMLInputElement>();
   for (const field of fields) {

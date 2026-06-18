@@ -27,7 +27,8 @@ select {
 
 .app-shell {
   display: grid;
-  grid-template-columns: minmax(320px, 380px) 1fr;
+  grid-template-columns: 1fr;
+  grid-template-rows: minmax(0, 1fr) clamp(250px, 34vh, 380px);
   width: 100%;
   height: 100%;
   min-height: 0;
@@ -35,32 +36,47 @@ select {
 }
 
 .control-panel {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
   min-height: 0;
-  overflow: auto;
-  border-right: 1px solid #d8deea;
+  overflow: hidden;
+  border-top: 1px solid #d8deea;
   background: #fbfcff;
 }
 
 .app-header {
-  position: sticky;
-  top: 0;
   z-index: 2;
-  padding: 18px 18px 14px;
+  padding: 10px 16px;
   border-bottom: 1px solid #d8deea;
   background: rgba(251, 252, 255, 0.96);
-  backdrop-filter: blur(10px);
 }
 
 .app-header h1 {
   margin: 0;
-  font-size: 1.08rem;
+  font-size: 0.92rem;
   font-weight: 720;
   letter-spacing: 0;
 }
 
+#controlMount {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(280px, 360px);
+  align-items: stretch;
+  min-height: 0;
+  overflow: auto;
+}
+
 .control-section {
+  min-width: 0;
+  height: 100%;
+  overflow: auto;
   padding: 16px 18px 18px;
-  border-bottom: 1px solid #e3e7ef;
+  border-right: 1px solid #e3e7ef;
+}
+
+.control-section:last-child {
+  border-right: 0;
 }
 
 .control-section h2 {
@@ -413,18 +429,15 @@ button:hover {
 
 @media (max-width: 920px) {
   .app-shell {
-    grid-template-columns: 1fr;
-    grid-template-rows: minmax(360px, 48vh) 1fr;
+    grid-template-rows: minmax(0, 1fr) clamp(280px, 44vh, 420px);
   }
 
-  .control-panel {
-    order: 2;
-    border-right: 0;
-    border-top: 1px solid #d8deea;
+  #controlMount {
+    grid-auto-columns: minmax(260px, 86vw);
   }
 
-  .stage {
-    order: 1;
+  .control-section {
+    padding: 14px 16px 16px;
   }
 
   .view-grid {
