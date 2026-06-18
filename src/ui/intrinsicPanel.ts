@@ -8,9 +8,11 @@ export interface IntrinsicPanelValues {
   skew: number;
   near: number;
   far: number;
+  showPrincipalPoint: boolean;
 }
 
-export type IntrinsicPanelKey = keyof IntrinsicPanelValues;
+export type IntrinsicPanelKey = Exclude<keyof IntrinsicPanelValues, 'showPrincipalPoint'>;
+type IntrinsicInputKey = IntrinsicPanelKey | 'showPrincipalPoint';
 
 export interface IntrinsicPanel {
   element: HTMLElement;
@@ -39,13 +41,14 @@ const fields: FieldDefinition[] = [
 export function createIntrinsicPanel(
   values: IntrinsicPanelValues,
   onChange: (key: IntrinsicPanelKey, value: number) => void,
+  onPrincipalPointToggle: (value: boolean) => void,
   onReset: () => void,
 ): IntrinsicPanel {
   const section = document.createElement('section');
   section.className = 'control-section';
   section.innerHTML = '<h2>OpenCV Intrinsics</h2>';
 
-  const inputs = new Map<IntrinsicPanelKey, HTMLInputElement>();
+  const inputs = new Map<IntrinsicInputKey, HTMLInputElement>();
   for (const field of fields) {
     const label = document.createElement('label');
     label.className = 'field';
@@ -66,6 +69,20 @@ export function createIntrinsicPanel(
     label.append(input);
     section.append(label);
     inputs.set(field.key, input);
+
+    if (field.key === 'cy') {
+      const principalPointToggle = document.createElement('label');
+      principalPointToggle.className = 'checkbox-field intrinsic-checkbox';
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.checked = values.showPrincipalPoint;
+      checkbox.addEventListener('change', () => onPrincipalPointToggle(checkbox.checked));
+      const text = document.createElement('span');
+      text.textContent = 'Principal point overlay';
+      principalPointToggle.append(checkbox, text);
+      section.append(principalPointToggle);
+      inputs.set('showPrincipalPoint', checkbox);
+    }
   }
 
   const reset = document.createElement('button');
@@ -79,6 +96,10 @@ export function createIntrinsicPanel(
     element: section,
     refresh(nextValues) {
       for (const [key, input] of inputs) {
+        if (key === 'showPrincipalPoint') {
+          input.checked = nextValues.showPrincipalPoint;
+          continue;
+        }
         const value = nextValues[key];
         if (document.activeElement !== input) {
           input.value = String(Number.isInteger(value) ? value : Number(value.toFixed(4)));

@@ -11,7 +11,6 @@ export interface TestPoint {
 
 export interface TestScene {
   scene: THREE.Scene;
-  testPoints: TestPoint[];
 }
 
 function setLayerRecursive(object: THREE.Object3D, layer: number): void {
@@ -73,14 +72,6 @@ export function createTestScene(): TestScene {
 
   scene.add(makeWorldAxesHelper());
 
-  const testPoints: TestPoint[] = [
-    { id: 'red-box-top', label: 'Red box top', world: [-1.35, 0.92, -0.35], color: 0xef4444 },
-    { id: 'blue-sphere', label: 'Blue sphere', world: [1.1, 0.62, -1.65], color: 0x3b82f6 },
-    { id: 'green-cone', label: 'Green cone tip', world: [0.2, 1.32, -2.9], color: 0x22c55e },
-    { id: 'board-corner', label: 'Board upper corner', world: [-1.66, 1.34, -0.95], color: 0xf59e0b },
-    { id: 'far-cylinder', label: 'Far cylinder cap', world: [1.8, 0.98, -4.25], color: 0xa78bfa },
-  ];
-
   const redBox = new THREE.Mesh(
     new THREE.BoxGeometry(0.7, 0.9, 0.55),
     new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.6 }),
@@ -117,16 +108,5 @@ export function createTestScene(): TestScene {
   board.rotation.y = 0.12;
   scene.add(board);
 
-  for (const point of testPoints) {
-    const marker = new THREE.Mesh(
-      new THREE.SphereGeometry(0.045, 16, 8),
-      new THREE.MeshBasicMaterial({ color: point.color }),
-    );
-    marker.name = `CPU projection marker: ${point.label}`;
-    marker.position.set(point.world[0], point.world[1], point.world[2]);
-    setLayerRecursive(marker, 1);
-    scene.add(marker);
-  }
-
-  return { scene, testPoints };
+  return { scene };
 }

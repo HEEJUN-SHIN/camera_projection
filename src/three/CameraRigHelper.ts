@@ -86,7 +86,7 @@ export class CameraRigHelper {
       new THREE.MeshBasicMaterial({ color: 0x38bdf8, wireframe: true }),
     );
     lens.rotation.x = Math.PI / 2;
-    lens.position.set(0, 0, 0.12);
+    lens.position.set(0, 0, 0.05);
     bodyRig.add(body, lens);
     bodyRig.updateMatrixWorld(true);
     this.group.add(bodyRig);

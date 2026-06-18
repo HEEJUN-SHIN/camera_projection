@@ -12,10 +12,24 @@ export interface PointInspection {
   outsideImageBounds: boolean;
 }
 
+export interface PointInspectorValues {
+  points: TestPoint[];
+  selectedPointId: string;
+  showProjectedPoint: boolean;
+}
+
 export interface PointInspector {
   element: HTMLElement;
   selectedId(): string;
-  update(inspection: PointInspection): void;
+  refresh(values: PointInspectorValues): void;
+  update(inspection?: PointInspection): void;
+}
+
+interface PointInspectorCallbacks {
+  onSelect(id: string): void;
+  onAdd(): void;
+  onWorldChange(id: string, axis: 0 | 1 | 2, value: number): void;
+  onProjectionToggle(value: boolean): void;
 }
 
 function row(label: string, value: string): HTMLElement {
@@ -38,34 +52,110 @@ function vec3(value: Vec3): string {
 }
 
 export function createPointInspector(
-  points: TestPoint[],
-  initialPointId: string,
-  onSelect: (id: string) => void,
+  initialValues: PointInspectorValues,
+  callbacks: PointInspectorCallbacks,
 ): PointInspector {
   const section = document.createElement('section');
   section.className = 'control-section';
   section.innerHTML = '<h2>Point Inspector</h2>';
 
+  const toolbar = document.createElement('div');
+  toolbar.className = 'point-toolbar';
+
   const select = document.createElement('select');
   select.className = 'point-select';
-  for (const point of points) {
-    const option = document.createElement('option');
-    option.value = point.id;
-    option.textContent = point.label;
-    select.append(option);
-  }
-  select.value = initialPointId;
-  select.addEventListener('change', () => onSelect(select.value));
-  section.append(select);
+  select.addEventListener('change', () => callbacks.onSelect(select.value));
+
+  const addButton = document.createElement('button');
+  addButton.type = 'button';
+  addButton.textContent = 'Add Point';
+  addButton.addEventListener('click', callbacks.onAdd);
+  toolbar.append(select, addButton);
+  section.append(toolbar);
+
+  const worldEditor = document.createElement('div');
+  worldEditor.className = 'point-coordinate-grid';
+  const worldInputs = [0, 1, 2].map((axis) => {
+    const label = document.createElement('label');
+    label.className = 'point-coordinate-field';
+    const text = document.createElement('span');
+    text.textContent = axis === 0 ? 'Pw.x' : axis === 1 ? 'Pw.y' : 'Pw.z';
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.step = '0.05';
+    input.addEventListener('input', () => {
+      const value = Number(input.value);
+      if (Number.isFinite(value) && select.value) {
+        callbacks.onWorldChange(select.value, axis as 0 | 1 | 2, value);
+      }
+    });
+    label.append(text, input);
+    worldEditor.append(label);
+    return input;
+  });
+  section.append(worldEditor);
+
+  const projectionToggle = document.createElement('label');
+  projectionToggle.className = 'checkbox-field';
+  const projectionInput = document.createElement('input');
+  projectionInput.type = 'checkbox';
+  projectionInput.addEventListener('change', () => callbacks.onProjectionToggle(projectionInput.checked));
+  const projectionText = document.createElement('span');
+  projectionText.textContent = 'Selected point projection';
+  projectionToggle.append(projectionInput, projectionText);
+  section.append(projectionToggle);
 
   const content = document.createElement('div');
   content.className = 'kv-list';
   section.append(content);
 
+  function selectedPoint(values: PointInspectorValues): TestPoint | undefined {
+    return values.points.find((point) => point.id === values.selectedPointId) ?? values.points[0];
+  }
+
+  function refreshOptions(values: PointInspectorValues): void {
+    const point = selectedPoint(values);
+    select.replaceChildren();
+    for (const entry of values.points) {
+      const option = document.createElement('option');
+      option.value = entry.id;
+      option.textContent = entry.label;
+      select.append(option);
+    }
+
+    select.disabled = values.points.length === 0;
+    select.value = point?.id ?? '';
+    projectionInput.checked = values.showProjectedPoint;
+
+    for (let axis = 0; axis < worldInputs.length; axis += 1) {
+      const input = worldInputs[axis];
+      input.disabled = !point;
+      if (document.activeElement !== input) {
+        input.value = point ? String(formatNumber(point.world[axis])) : '';
+      }
+    }
+  }
+
+  refreshOptions(initialValues);
+
   return {
     element: section,
     selectedId: () => select.value,
+    refresh: refreshOptions,
     update(inspection) {
+      if (!inspection) {
+        content.replaceChildren(
+          row('Pw', '-'),
+          row('Pc', '-'),
+          row('x/z, y/z', '-'),
+          row('u, v', '-'),
+          row('Behind camera', '-'),
+          row('Outside near/far', '-'),
+          row('Outside image', '-'),
+        );
+        return;
+      }
+
       content.replaceChildren(
         row('Pw', vec3(inspection.pointWorld)),
         row('Pc', vec3(inspection.pointCameraCv)),

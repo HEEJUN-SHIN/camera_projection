@@ -15,17 +15,13 @@ import {
 import type { CameraExtrinsicCv, Matrix3, Quaternion, Vec2, Vec3 } from './camera/types';
 import { CalibratedCamera } from './three/CalibratedCamera';
 import { CameraRigHelper } from './three/CameraRigHelper';
+import { createLineSegments } from './three/ProjectionRayHelper';
 import { createOrResizeRenderTarget } from './three/renderTargets';
 import { createTestScene, type TestPoint } from './scene/createTestScene';
 import { createIntrinsicPanel, type IntrinsicPanel, type IntrinsicPanelKey } from './ui/intrinsicPanel';
 import { createExtrinsicPanel, type ExtrinsicPanel, type ExtrinsicPanelKey } from './ui/extrinsicPanel';
 import { createMatrixInspector, type MatrixInspector } from './ui/matrixInspector';
 import { createPointInspector, type PointInspection, type PointInspector } from './ui/pointInspector';
-import {
-  createDebugOverlayPanel,
-  type DebugOverlayKey,
-  type DebugOverlayPanel,
-} from './ui/debugOverlayPanel';
 
 interface EulerDegrees {
   yawDeg: number;
@@ -46,6 +42,7 @@ interface AppState {
   center: Vec3;
   quaternion: Quaternion;
   eulerDeg: EulerDegrees;
+  points: TestPoint[];
   selectedPointId: string;
   showPrincipalPoint: boolean;
   showProjectedPoint: boolean;
@@ -81,37 +78,37 @@ app.innerHTML = `
               <span class="legend-swatch legend-camera"></span>
               <span>Camera body</span>
               <button type="button" class="help-dot" aria-label="Camera body explanation">?</button>
-              <span class="help-tooltip">Target calibrated camera position and orientation. It is a helper, not a scene object rendered by the target camera.</span>
+              <span class="help-tooltip">Wireframe body drawn around the calibrated camera pose. Rays meet at the optical center, which is the camera-coordinate origin.</span>
             </div>
             <div class="observer-help-row">
               <span class="legend-swatch legend-lens"></span>
               <span>Lens front</span>
               <button type="button" class="help-dot" aria-label="Lens front explanation">?</button>
-              <span class="help-tooltip">Marks the front of the camera body so the OpenCV forward direction is easier to read.</span>
+              <span class="help-tooltip">Visual front ring attached to the body. It only shows the +Zcv viewing direction, not a physical lens model.</span>
             </div>
             <div class="observer-help-row">
               <span class="legend-swatch legend-axis"></span>
               <span>CV axes</span>
               <button type="button" class="help-dot" aria-label="OpenCV axes explanation">?</button>
-              <span class="help-tooltip">Camera-local OpenCV axes: +X right, +Y down, +Z forward through the lens.</span>
+              <span class="help-tooltip">Camera-local OpenCV axes from the optical center: +X right, +Y down, +Z forward through the lens front.</span>
             </div>
             <div class="observer-help-row">
               <span class="legend-swatch legend-plane"></span>
               <span>Image plane</span>
               <button type="button" class="help-dot" aria-label="Image plane explanation">?</button>
-              <span class="help-tooltip">Educational image-plane helper placed in front of the camera. It is not the WebGL near plane.</span>
+              <span class="help-tooltip">Projection image plane placed in front of the optical center for OpenCV pinhole visualization. It is not the physical sensor.</span>
             </div>
             <div class="observer-help-row">
               <span class="legend-swatch legend-frustum"></span>
               <span>Frustum</span>
               <button type="button" class="help-dot" aria-label="Frustum explanation">?</button>
-              <span class="help-tooltip">Visible camera volume derived from K, logical image size, near, and far.</span>
+              <span class="help-tooltip">Camera view volume derived from K, image size, near, and far. It starts at the optical center directionally.</span>
             </div>
             <div class="observer-help-row">
               <span class="legend-swatch legend-rays"></span>
               <span>Rays</span>
               <button type="button" class="help-dot" aria-label="Projection rays explanation">?</button>
-              <span class="help-tooltip">White is the principal ray through (cx, cy). Purple rays pass through image corners.</span>
+              <span class="help-tooltip">Projection rays from the optical center. White passes through (cx, cy); purple rays pass through image corners.</span>
             </div>
           </div>
         </section>
@@ -143,10 +140,14 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.autoClear = false;
 renderer.setClearColor(0x10131a, 1);
 
-const { scene, testPoints } = createTestScene();
+const { scene } = createTestScene();
 const targetCamera = new CalibratedCamera();
 const cameraRigHelper = new CameraRigHelper();
 scene.add(cameraRigHelper.group);
+const inspectionPointHelpers = new THREE.Group();
+inspectionPointHelpers.name = 'User inspection point helpers';
+inspectionPointHelpers.layers.set(1);
+scene.add(inspectionPointHelpers);
 
 const observerCamera = new THREE.PerspectiveCamera(48, 1, 0.05, 100);
 observerCamera.position.set(4.8, 3.3, 5.7);
@@ -169,6 +170,7 @@ imageScene.add(imageQuad);
 let targetRenderTarget: THREE.WebGLRenderTarget | undefined;
 let calibrationDirty = true;
 let lastSnapshot: CalibrationSnapshot | undefined;
+let nextPointIndex = 1;
 
 function radians(degrees: number): number {
   return (degrees * Math.PI) / 180;
@@ -214,7 +216,8 @@ function makeDefaultState(): AppState {
     center: [0, 1, 5],
     quaternion: quaternionFromEulerDegrees(eulerDeg),
     eulerDeg,
-    selectedPointId: testPoints[0]?.id ?? '',
+    points: [],
+    selectedPointId: '',
     showPrincipalPoint: false,
     showProjectedPoint: false,
   };
@@ -233,6 +236,7 @@ function getIntrinsicValues() {
     skew: state.skew,
     near: state.near,
     far: state.far,
+    showPrincipalPoint: state.showPrincipalPoint,
   };
 }
 
@@ -278,15 +282,15 @@ function clampDepthPlanes(): void {
 
 let intrinsicPanel: IntrinsicPanel;
 let extrinsicPanel: ExtrinsicPanel;
-let debugOverlayPanel: DebugOverlayPanel;
 let matrixInspector: MatrixInspector;
 let pointInspector: PointInspector;
 
 function refreshPanels(): void {
   intrinsicPanel?.refresh(getIntrinsicValues());
   extrinsicPanel?.refresh(getExtrinsicValues());
-  debugOverlayPanel?.refresh({
-    showPrincipalPoint: state.showPrincipalPoint,
+  pointInspector?.refresh({
+    points: state.points,
+    selectedPointId: state.selectedPointId,
     showProjectedPoint: state.showProjectedPoint,
   });
 }
@@ -314,36 +318,90 @@ function handleExtrinsicChange(key: ExtrinsicPanelKey, value: number): void {
   markCalibrationDirty();
 }
 
-function handleDebugOverlayChange(key: DebugOverlayKey, value: boolean): void {
-  state = { ...state, [key]: value };
+function handlePrincipalPointToggle(value: boolean): void {
+  state = { ...state, showPrincipalPoint: value };
+  refreshPanels();
+  markCalibrationDirty();
+}
+
+function makeUserPoint(): TestPoint {
+  const index = nextPointIndex;
+  nextPointIndex += 1;
+  const colors = [0xf59e0b, 0x22c55e, 0x3b82f6, 0xa78bfa, 0xef4444, 0x14b8a6];
+  return {
+    id: `point-${index}`,
+    label: `Point ${index}`,
+    world: [0, 0, 0],
+    color: colors[(index - 1) % colors.length],
+  };
+}
+
+function handleAddPoint(): void {
+  const point = makeUserPoint();
+  state = {
+    ...state,
+    points: [...state.points, point],
+    selectedPointId: point.id,
+  };
+  refreshPanels();
+  markCalibrationDirty();
+}
+
+function handlePointSelect(id: string): void {
+  state = { ...state, selectedPointId: id };
+  refreshPanels();
+  markCalibrationDirty();
+}
+
+function handlePointWorldChange(id: string, axis: 0 | 1 | 2, value: number): void {
+  state = {
+    ...state,
+    points: state.points.map((point) => {
+      if (point.id !== id) {
+        return point;
+      }
+      const world: Vec3 = [
+        axis === 0 ? value : point.world[0],
+        axis === 1 ? value : point.world[1],
+        axis === 2 ? value : point.world[2],
+      ];
+      return { ...point, world };
+    }),
+  };
+  refreshPanels();
+  markCalibrationDirty();
+}
+
+function handleProjectedPointToggle(value: boolean): void {
+  state = { ...state, showProjectedPoint: value };
+  refreshPanels();
   markCalibrationDirty();
 }
 
 function resetState(): void {
   state = makeDefaultState();
+  nextPointIndex = 1;
   refreshPanels();
   markCalibrationDirty();
 }
 
-intrinsicPanel = createIntrinsicPanel(getIntrinsicValues(), handleIntrinsicChange, resetState);
+intrinsicPanel = createIntrinsicPanel(getIntrinsicValues(), handleIntrinsicChange, handlePrincipalPointToggle, resetState);
 extrinsicPanel = createExtrinsicPanel(getExtrinsicValues(), handleExtrinsicChange);
-debugOverlayPanel = createDebugOverlayPanel(
-  {
-    showPrincipalPoint: state.showPrincipalPoint,
-    showProjectedPoint: state.showProjectedPoint,
-  },
-  handleDebugOverlayChange,
-);
 matrixInspector = createMatrixInspector();
-pointInspector = createPointInspector(testPoints, state.selectedPointId, (id) => {
-  state.selectedPointId = id;
-  markCalibrationDirty();
+pointInspector = createPointInspector({
+  points: state.points,
+  selectedPointId: state.selectedPointId,
+  showProjectedPoint: state.showProjectedPoint,
+}, {
+  onSelect: handlePointSelect,
+  onAdd: handleAddPoint,
+  onWorldChange: handlePointWorldChange,
+  onProjectionToggle: handleProjectedPointToggle,
 });
 
 controlMount.append(
   intrinsicPanel.element,
   extrinsicPanel.element,
-  debugOverlayPanel.element,
   pointInspector.element,
   matrixInspector.element,
 );
@@ -364,6 +422,63 @@ function makePointInspection(point: TestPoint, snapshot: CalibrationSnapshot): P
       projection.pixel[1] < 0 ||
       projection.pixel[1] > state.height,
   };
+}
+
+function selectedPoint(): TestPoint | undefined {
+  return state.points.find((point) => point.id === state.selectedPointId) ?? state.points[0];
+}
+
+function setLayerRecursive(object: THREE.Object3D, layer: number): void {
+  object.traverse((child) => child.layers.set(layer));
+}
+
+function disposeObject(object: THREE.Object3D): void {
+  object.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (mesh.geometry) {
+      mesh.geometry.dispose();
+    }
+    const material = mesh.material as THREE.Material | THREE.Material[] | undefined;
+    if (Array.isArray(material)) {
+      material.forEach((entry) => entry.dispose());
+    } else if (material) {
+      material.dispose();
+    }
+  });
+}
+
+function clearGroup(group: THREE.Group): void {
+  for (const child of [...group.children]) {
+    group.remove(child);
+    disposeObject(child);
+  }
+}
+
+function updateInspectionPointHelpers(): void {
+  clearGroup(inspectionPointHelpers);
+
+  for (const point of state.points) {
+    const isSelected = point.id === state.selectedPointId;
+    const marker = new THREE.Mesh(
+      new THREE.SphereGeometry(isSelected ? 0.08 : 0.055, 20, 10),
+      new THREE.MeshBasicMaterial({
+        color: point.color,
+        depthTest: true,
+      }),
+    );
+    marker.name = `${point.label} world marker`;
+    marker.position.set(point.world[0], point.world[1], point.world[2]);
+    inspectionPointHelpers.add(marker);
+  }
+
+  const point = selectedPoint();
+  if (state.showProjectedPoint && point) {
+    const ray = createLineSegments([[state.center, point.world]], point.color, 0.95);
+    ray.name = `${point.label} camera-to-point ray`;
+    inspectionPointHelpers.add(ray);
+  }
+
+  setLayerRecursive(inspectionPointHelpers, 1);
 }
 
 function updateCalibrationConsumers(snapshot: CalibrationSnapshot): void {
@@ -389,10 +504,9 @@ function updateCalibrationConsumers(snapshot: CalibrationSnapshot): void {
     extrinsic: snapshot.extrinsic,
   });
 
-  const selectedPoint = testPoints.find((point) => point.id === state.selectedPointId) ?? testPoints[0];
-  if (selectedPoint) {
-    pointInspector.update(makePointInspection(selectedPoint, snapshot));
-  }
+  const point = selectedPoint();
+  pointInspector.update(point ? makePointInspection(point, snapshot) : undefined);
+  updateInspectionPointHelpers();
 
   matrixInspector.update({
     K: snapshot.K,
@@ -515,9 +629,8 @@ function updateImageOverlay(snapshot: CalibrationSnapshot, contentViewport: View
     imageOverlay.append(principal);
   }
 
-  const selectedPoint = testPoints.find((point) => point.id === state.selectedPointId);
-  if (state.showProjectedPoint && selectedPoint) {
-    const point = selectedPoint;
+  const point = selectedPoint();
+  if (state.showProjectedPoint && point) {
     const projection = projectWorldToPixel(point.world, snapshot.K, snapshot.extrinsic.R, snapshot.extrinsic.t);
     const pointCameraCv = worldToCameraCv(point.world, snapshot.extrinsic);
     const inside =

@@ -130,6 +130,10 @@ select {
   accent-color: #2f7dd3;
 }
 
+.intrinsic-checkbox {
+  margin: -2px 0 10px 86px;
+}
+
 button {
   min-height: 34px;
   border: 1px solid #cfd7e6;
@@ -156,8 +160,39 @@ button:hover {
   background: #1b2536;
 }
 
+.point-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
 .point-select {
-  margin-bottom: 12px;
+  margin: 0;
+}
+
+.point-coordinate-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.point-coordinate-field {
+  display: grid;
+  gap: 4px;
+  color: #465266;
+  font-size: 0.74rem;
+}
+
+.point-coordinate-field input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #cfd7e6;
+  border-radius: 7px;
+  padding: 7px 9px;
+  background: #ffffff;
+  color: #18202f;
 }
 
 .kv-list {
