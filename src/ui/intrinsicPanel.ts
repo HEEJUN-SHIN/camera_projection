@@ -27,7 +27,6 @@ interface FieldDefinition {
   step: number;
   min?: number;
   max?: number;
-  helpHtml?: string;
 }
 
 const fields: FieldDefinition[] = [
@@ -39,41 +38,9 @@ const fields: FieldDefinition[] = [
   { key: 'fovYDeg', label: 'FOV y', step: 0.1, min: 0.1, max: 179.9 },
   { key: 'cx', label: 'cx', step: 1 },
   { key: 'cy', label: 'cy', step: 1 },
-  {
-    key: 'skew',
-    label: 'skew',
-    step: 1,
-    helpHtml: `
-      <strong>Skew</strong>
-      <span>OpenCV intrinsic matrix term K[0,1]. It makes image u depend slightly on camera-space y.</span>
-      <code>u = fx * X/Z + skew * Y/Z + cx</code>
-      <span>Most calibrated cameras use 0 unless the image axes are not perpendicular.</span>
-    `,
-  },
-  {
-    key: 'near',
-    label: 'Near',
-    step: 0.01,
-    min: 0.001,
-    helpHtml: `
-      <strong>Near clipping plane</strong>
-      <span>Closest visible depth in camera coordinates, measured along +Zcv from the optical center.</span>
-      <code>near &lt;= Pc.z &lt;= far</code>
-      <span>Points closer than Near are clipped from the camera image render.</span>
-    `,
-  },
-  {
-    key: 'far',
-    label: 'Far',
-    step: 0.1,
-    min: 0.01,
-    helpHtml: `
-      <strong>Far clipping plane</strong>
-      <span>Farthest visible depth in camera coordinates, measured along +Zcv from the optical center.</span>
-      <code>near &lt;= Pc.z &lt;= far</code>
-      <span>Points beyond Far are clipped from the camera image render.</span>
-    `,
-  },
+  { key: 'skew', label: 'skew', step: 1 },
+  { key: 'near', label: 'Near', step: 0.01, min: 0.001 },
+  { key: 'far', label: 'Far', step: 0.1, min: 0.01 },
 ];
 
 export function createIntrinsicPanel(
@@ -90,21 +57,8 @@ export function createIntrinsicPanel(
     const label = document.createElement('label');
     label.className = 'field';
     const labelText = document.createElement('span');
-    labelText.className = field.helpHtml ? 'field-label field-label-with-help' : 'field-label';
-    const labelName = document.createElement('span');
-    labelName.textContent = field.label;
-    labelText.append(labelName);
-    if (field.helpHtml) {
-      const helpButton = document.createElement('button');
-      helpButton.type = 'button';
-      helpButton.className = 'inline-help-dot';
-      helpButton.setAttribute('aria-label', `${field.label} explanation`);
-      helpButton.textContent = '?';
-      const tooltip = document.createElement('span');
-      tooltip.className = 'inline-help-tooltip';
-      tooltip.innerHTML = field.helpHtml;
-      labelText.append(helpButton, tooltip);
-    }
+    labelText.className = 'field-label';
+    labelText.textContent = field.label;
     const input = document.createElement('input');
     input.type = 'number';
     input.step = String(field.step);
@@ -124,24 +78,6 @@ export function createIntrinsicPanel(
     label.append(labelText, input);
     section.append(label);
     inputs.set(field.key, input);
-
-    if (field.key === 'fovYDeg') {
-      const relationHelp = document.createElement('div');
-      relationHelp.className = 'intrinsic-relation-help';
-      relationHelp.innerHTML = `
-        <span>fx / fy / FOV</span>
-        <button type="button" class="inline-help-dot" aria-label="Focal length and field of view relation">?</button>
-        <span class="inline-help-tooltip">
-          <strong>Focal length and FOV</strong>
-          <code>FOVx = 2 * atan(width  / (2 * fx))</code>
-          <code>FOVy = 2 * atan(height / (2 * fy))</code>
-          <code>fx = width  / (2 * tan(FOVx / 2))</code>
-          <code>fy = height / (2 * tan(FOVy / 2))</code>
-          <span>Editing either side updates the other using the current image size.</span>
-        </span>
-      `;
-      section.append(relationHelp);
-    }
 
     if (field.key === 'cy') {
       const principalPointToggle = document.createElement('label');

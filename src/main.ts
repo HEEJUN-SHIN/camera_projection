@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import conceptsMarkdown from '../docs/concepts.md?raw';
 import './style.css';
 import { makeIntrinsicMatrix } from './camera/intrinsic';
 import {
@@ -21,6 +22,7 @@ import { createTestScene, type TestPoint } from './scene/createTestScene';
 import { createIntrinsicPanel, type IntrinsicPanel, type IntrinsicPanelKey } from './ui/intrinsicPanel';
 import { createExtrinsicPanel, type ExtrinsicPanel, type ExtrinsicPanelKey } from './ui/extrinsicPanel';
 import { createMatrixInspector, type MatrixInspector } from './ui/matrixInspector';
+import { createNotesModal } from './ui/notesModal';
 import { createPointInspector, type PointInspection, type PointInspector } from './ui/pointInspector';
 
 interface EulerDegrees {
@@ -121,7 +123,10 @@ app.innerHTML = `
     <aside class="control-panel">
       <header class="app-header">
         <h1>Camera Parameter Edit</h1>
-        <button type="button" class="header-reset-button" id="resetAllButton">Reset All</button>
+        <div class="header-actions">
+          <button type="button" class="header-secondary-button" id="notesButton">Notes</button>
+          <button type="button" class="header-reset-button" id="resetAllButton">Reset All</button>
+        </div>
       </header>
       <div id="controlMount"></div>
     </aside>
@@ -129,6 +134,7 @@ app.innerHTML = `
 `;
 
 const controlMount = document.querySelector<HTMLDivElement>('#controlMount')!;
+const notesButton = document.querySelector<HTMLButtonElement>('#notesButton')!;
 const resetAllButton = document.querySelector<HTMLButtonElement>('#resetAllButton')!;
 const stage = document.querySelector<HTMLElement>('#stage')!;
 const observerPane = document.querySelector<HTMLElement>('#observerPane')!;
@@ -143,6 +149,8 @@ renderer.autoClear = false;
 renderer.setClearColor(0x10131a, 1);
 
 const { scene } = createTestScene();
+const notesModal = createNotesModal(conceptsMarkdown);
+app.append(notesModal.element);
 const targetCamera = new CalibratedCamera();
 const cameraRigHelper = new CameraRigHelper();
 scene.add(cameraRigHelper.group);
@@ -424,6 +432,7 @@ controlMount.append(
   pointInspector.element,
   matrixInspector.element,
 );
+notesButton.addEventListener('click', notesModal.open);
 resetAllButton.addEventListener('click', resetState);
 
 function makePointInspection(point: TestPoint, snapshot: CalibrationSnapshot): PointInspection {
