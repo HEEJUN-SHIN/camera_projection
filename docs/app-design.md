@@ -4,7 +4,13 @@
 
 ## 화면 구성
 
-앱은 크게 세 영역으로 구성됩니다.
+앱 shell은 lab을 하나씩 mount하는 구조입니다.
+
+현재 등록된 lab은 `Calibration Lab` 하나이고, 앞으로 rasterization, projection distortion, 3DGS 관련 시각화 같은 lab을 추가할 수 있습니다.
+
+각 lab은 자기 canvas/view/control을 만들고, lab이 바뀔 때는 `dispose()`로 렌더 루프와 WebGL 리소스를 정리합니다.
+
+Calibration Lab은 크게 세 영역으로 구성됩니다.
 
 - Observer View: 카메라, frustum, world object, helper를 외부 시점에서 보는 화면
 - Camera Image View: 설정된 카메라가 실제로 보는 렌더링 결과

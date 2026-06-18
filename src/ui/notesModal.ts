@@ -2,6 +2,7 @@ export interface NotesModal {
   element: HTMLElement;
   open(): void;
   close(): void;
+  dispose(): void;
 }
 
 let nextDialogId = 1;
@@ -129,21 +130,30 @@ export function createNotesModal(markdown: string, title = 'Notes'): NotesModal 
     closeButton.focus();
   };
 
-  closeButton.addEventListener('click', close);
-  backdrop.addEventListener('click', (event) => {
+  const handleBackdropClick = (event: MouseEvent) => {
     if (event.target === backdrop) {
       close();
     }
-  });
-  window.addEventListener('keydown', (event) => {
+  };
+  const handleKeydown = (event: KeyboardEvent) => {
     if (!backdrop.hidden && event.key === 'Escape') {
       close();
     }
-  });
+  };
+
+  closeButton.addEventListener('click', close);
+  backdrop.addEventListener('click', handleBackdropClick);
+  window.addEventListener('keydown', handleKeydown);
 
   return {
     element: backdrop,
     open,
     close,
+    dispose(): void {
+      closeButton.removeEventListener('click', close);
+      backdrop.removeEventListener('click', handleBackdropClick);
+      window.removeEventListener('keydown', handleKeydown);
+      backdrop.remove();
+    },
   };
 }

@@ -104,9 +104,10 @@ The app includes in-app notes loaded from Markdown:
 
 ```text
 src/camera/       OpenCV camera, extrinsic, intrinsic, and projection math
+src/labs/         Lab registry and mounted lab implementations
 src/three/        Three.js calibrated camera, render targets, and visual helpers
 src/scene/        Test scene geometry
-src/ui/           Plain DOM panels, notes modal, and inspectors
+src/ui/           App shell, plain DOM panels, notes modal, and inspectors
 src/tests/        Vitest coverage for projection and pose conversion
 docs/             Concept, design, and convention notes
 ```
