@@ -98,13 +98,13 @@ app.innerHTML = `
               <span class="legend-swatch legend-plane"></span>
               <span>Image plane</span>
               <button type="button" class="help-dot" aria-label="Image plane explanation">?</button>
-              <span class="help-tooltip">Projection image plane placed in front of the optical center for OpenCV pinhole visualization. It is not the physical sensor.</span>
+              <span class="help-tooltip">Near clipping image plane at Pc.z = near. Objects closer than this plane are clipped from the camera image.</span>
             </div>
             <div class="observer-help-row">
               <span class="legend-swatch legend-frustum"></span>
               <span>Frustum</span>
               <button type="button" class="help-dot" aria-label="Frustum explanation">?</button>
-              <span class="help-tooltip">Camera view volume derived from K, image size, near, and far. It starts at the optical center directionally.</span>
+              <span class="help-tooltip">Camera view volume derived from K, image size, near, and far. The blue plane is near; the orange end is far.</span>
             </div>
             <div class="observer-help-row">
               <span class="legend-swatch legend-rays"></span>

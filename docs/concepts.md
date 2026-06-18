@@ -142,6 +142,12 @@ near <= Pc.z <= far
 
 하지만 OpenCV intrinsic matrix 자체를 바꾸는 값은 아닙니다.
 
+Observer View의 파란 image plane은 실제 near clipping plane 위치에 그려집니다.
+
+그래서 `Near`를 키우면 파란 plane이 카메라에서 멀어지고, 같은 FOV를 유지하기 때문에 plane 크기도 커집니다.
+
+물체가 이 near plane보다 카메라에 가까워지면 Camera Image View에서 잘려 보이지 않습니다.
+
 ## Observer View의 Helper
 
 카메라 바디와 렌즈 모양은 수학적으로 정확한 물리 카메라 모델이 아니라 시각적 helper입니다.
@@ -152,9 +158,11 @@ near <= Pc.z <= far
 camera coordinate origin = optical center = projection ray들이 모이는 점
 ```
 
-image plane helper는 pinhole camera projection을 보여주기 위해 optical center 앞쪽에 그린 평면입니다.
+파란 image plane helper는 `Pc.z = near` 위치의 near clipping plane입니다.
 
-실제 물리 센서를 뜻하는 것은 아닙니다.
+실제 물리 센서를 뜻하는 것은 아니지만, Camera Image View에서 가까운 물체가 잘리는 기준과 같은 위치입니다.
+
+주황 frustum의 끝면은 `Pc.z = far` 위치의 far clipping plane입니다.
 
 ## Point Inspector
 

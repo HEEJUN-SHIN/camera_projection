@@ -98,8 +98,8 @@ export class CameraRigHelper {
     this.group.add(createArrow(center, yAxisWorld, 0.8, 0x22c55e, '+Ycv'));
     this.group.add(createArrow(center, zAxisWorld, 1.05, 0x3b82f6, '+Zcv'));
 
-    const imagePlaneDistance = Math.max(near * 3, 0.7);
-    const frustumDistance = Math.min(Math.max(imagePlaneDistance * 2.8, 1.8), Math.max(far * 0.35, 1.8));
+    const imagePlaneDistance = near;
+    const frustumDistance = far;
     const imagePlaneCornersWorld = makeImagePlaneCameraPoints(K, width, height, imagePlaneDistance).map((point) =>
       worldPointFromCameraPoint(center, cameraToWorldRotationCv, point),
     );
@@ -112,10 +112,10 @@ export class CameraRigHelper {
     this.group.add(
       createLineSegments(
         [
-          [center, frustumCornersWorld[0]],
-          [center, frustumCornersWorld[1]],
-          [center, frustumCornersWorld[2]],
-          [center, frustumCornersWorld[3]],
+          [imagePlaneCornersWorld[0], frustumCornersWorld[0]],
+          [imagePlaneCornersWorld[1], frustumCornersWorld[1]],
+          [imagePlaneCornersWorld[2], frustumCornersWorld[2]],
+          [imagePlaneCornersWorld[3], frustumCornersWorld[3]],
           [frustumCornersWorld[0], frustumCornersWorld[1]],
           [frustumCornersWorld[1], frustumCornersWorld[2]],
           [frustumCornersWorld[2], frustumCornersWorld[3]],
