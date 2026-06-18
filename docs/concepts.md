@@ -71,6 +71,52 @@ v = fy * Y/Z + cy
 
 `skew`는 이미지 축이 완전히 직교하지 않을 때 쓰는 항입니다.
 
+## 픽셀 Focal Length와 물리 Focal Length
+
+OpenCV의 `fx`, `fy`는 픽셀 단위 focal length입니다.
+
+실제 카메라 렌즈의 focal length는 보통 mm 단위로 말합니다.
+
+센서의 물리 크기를 알고 있으면 두 값을 서로 바꿀 수 있습니다.
+
+이 물리 값들은 OpenCV intrinsic matrix `K`에 직접 들어가는 원소는 아닙니다.
+
+대신 물리 카메라 모델을 통해 `fx`, `fy`를 계산하거나 해석하는 데 쓰는 보조 값입니다.
+
+```text
+focal_mm_x = fx * sensor_width_mm / image_width_px
+focal_mm_y = fy * sensor_height_mm / image_height_px
+```
+
+반대로 물리 focal length에서 픽셀 focal length를 계산하면 다음과 같습니다.
+
+```text
+fx = focal_mm * image_width_px  / sensor_width_mm
+fy = focal_mm * image_height_px / sensor_height_mm
+```
+
+센서 위의 픽셀 하나가 차지하는 물리 크기도 같은 값들로 계산할 수 있습니다.
+
+```text
+pixel_width_um  = sensor_width_mm  * 1000 / image_width_px
+pixel_height_um = sensor_height_mm * 1000 / image_height_px
+```
+
+이 값은 센서와 이미지 해상도에서 계산되는 파생값입니다.
+
+예를 들어 이 앱의 기본값은 다음 관계를 사용합니다.
+
+```text
+image = 1280 x 720 px
+sensor = 6.4 x 3.6 mm
+focal = 4.5 mm
+
+fx = 4.5 * 1280 / 6.4 = 900
+fy = 4.5 * 720  / 3.6 = 900
+
+pixel size = 5.0 um x 5.0 um
+```
+
 ## Focal Length와 Field of View
 
 `fx`, `fy`는 픽셀 단위 focal length입니다.

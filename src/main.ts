@@ -24,7 +24,13 @@ import { createIntrinsicPanel, type IntrinsicPanel, type IntrinsicPanelKey } fro
 import { createExtrinsicPanel, type ExtrinsicPanel, type ExtrinsicPanelKey } from './ui/extrinsicPanel';
 import { createMatrixInspector, type MatrixInspector } from './ui/matrixInspector';
 import { createNotesModal } from './ui/notesModal';
+import {
+  createPhysicalCameraPanel,
+  type PhysicalCameraPanel,
+  type PhysicalCameraPanelKey,
+} from './ui/physicalCameraPanel';
 import { createPointInspector, type PointInspection, type PointInspector } from './ui/pointInspector';
+import { createRenderingPanel, type RenderingPanel, type RenderingPanelKey } from './ui/renderingPanel';
 
 interface EulerDegrees {
   yawDeg: number;
@@ -35,6 +41,8 @@ interface EulerDegrees {
 interface AppState {
   width: number;
   height: number;
+  sensorWidthMm: number;
+  sensorHeightMm: number;
   fx: number;
   fy: number;
   cx: number;
@@ -100,6 +108,18 @@ app.innerHTML = `
               <span>Image plane</span>
               <button type="button" class="help-dot" aria-label="Image plane explanation">?</button>
               <span class="help-tooltip">Near clipping image plane at Pc.z = near. Objects closer than this plane are clipped from the camera image.</span>
+            </div>
+            <div class="observer-help-row">
+              <span class="legend-swatch legend-sensor"></span>
+              <span>Sensor plane</span>
+              <button type="button" class="help-dot" aria-label="Sensor plane explanation">?</button>
+              <span class="help-tooltip">Physical sensor plane behind the optical center. Its size comes from Sensor W/H and is scaled for display.</span>
+            </div>
+            <div class="observer-help-row">
+              <span class="legend-swatch legend-focal"></span>
+              <span>Focal length</span>
+              <button type="button" class="help-dot" aria-label="Focal length explanation">?</button>
+              <span class="help-tooltip">Physical distance from the optical center to the sensor plane. Pixel focal values are computed from this distance and sensor size.</span>
             </div>
             <div class="observer-help-row">
               <span class="legend-swatch legend-frustum"></span>
@@ -204,6 +224,24 @@ function fovFromFocalLength(size: number, focalLength: number): number {
   return degrees(2 * Math.atan(size / (2 * focalLength)));
 }
 
+function focalLengthMmFromFx(widthPx: number, sensorWidthMm: number, fx: number): number {
+  return (fx * sensorWidthMm) / widthPx;
+}
+
+function focalLengthMmFromFy(heightPx: number, sensorHeightMm: number, fy: number): number {
+  return (fy * sensorHeightMm) / heightPx;
+}
+
+function focalPixelsFromPhysical(focalLengthMm: number, sensorSizeMm: number, imageSizePx: number): number {
+  return (focalLengthMm * imageSizePx) / sensorSizeMm;
+}
+
+function averagePhysicalFocalLengthMm(appState: AppState): number {
+  const focalX = focalLengthMmFromFx(appState.width, appState.sensorWidthMm, appState.fx);
+  const focalY = focalLengthMmFromFy(appState.height, appState.sensorHeightMm, appState.fy);
+  return (focalX + focalY) / 2;
+}
+
 function quaternionToEulerDegrees(quaternion: Quaternion): EulerDegrees {
   const threeQuaternion = new THREE.Quaternion(quaternion.x, quaternion.y, quaternion.z, quaternion.w).normalize();
   const euler = new THREE.Euler().setFromQuaternion(threeQuaternion, 'YXZ');
@@ -230,6 +268,8 @@ function makeDefaultState(): AppState {
   return {
     width: 1280,
     height: 720,
+    sensorWidthMm: 6.4,
+    sensorHeightMm: 3.6,
     fx: 900,
     fy: 900,
     cx: 640,
@@ -260,9 +300,24 @@ function getIntrinsicValues() {
     cx: state.cx,
     cy: state.cy,
     skew: state.skew,
+    showPrincipalPoint: state.showPrincipalPoint,
+  };
+}
+
+function getPhysicalCameraValues() {
+  return {
+    sensorWidthMm: state.sensorWidthMm,
+    sensorHeightMm: state.sensorHeightMm,
+    focalLengthMm: averagePhysicalFocalLengthMm(state),
+    pixelWidthUm: (state.sensorWidthMm * 1000) / state.width,
+    pixelHeightUm: (state.sensorHeightMm * 1000) / state.height,
+  };
+}
+
+function getRenderingValues() {
+  return {
     near: state.near,
     far: state.far,
-    showPrincipalPoint: state.showPrincipalPoint,
   };
 }
 
@@ -302,17 +357,23 @@ function clampDepthPlanes(): void {
   state.height = Math.max(1, Math.round(state.height));
   state.fx = Math.max(1, state.fx);
   state.fy = Math.max(1, state.fy);
+  state.sensorWidthMm = Math.max(0.1, state.sensorWidthMm);
+  state.sensorHeightMm = Math.max(0.1, state.sensorHeightMm);
   state.near = Math.max(0.001, state.near);
   state.far = Math.max(state.near + 0.001, state.far);
 }
 
 let intrinsicPanel: IntrinsicPanel;
+let physicalCameraPanel: PhysicalCameraPanel;
+let renderingPanel: RenderingPanel;
 let extrinsicPanel: ExtrinsicPanel;
 let matrixInspector: MatrixInspector;
 let pointInspector: PointInspector;
 
 function refreshPanels(): void {
+  physicalCameraPanel?.refresh(getPhysicalCameraValues());
   intrinsicPanel?.refresh(getIntrinsicValues());
+  renderingPanel?.refresh(getRenderingValues());
   extrinsicPanel?.refresh(getExtrinsicValues());
   pointInspector?.refresh({
     points: state.points,
@@ -326,9 +387,61 @@ function handleIntrinsicChange(key: IntrinsicPanelKey, value: number): void {
     state = { ...state, fx: focalLengthFromFov(state.width, value) };
   } else if (key === 'fovYDeg') {
     state = { ...state, fy: focalLengthFromFov(state.height, value) };
+  } else if (key === 'width') {
+    const focalLengthMm = averagePhysicalFocalLengthMm(state);
+    state = {
+      ...state,
+      width: value,
+      fx: focalPixelsFromPhysical(focalLengthMm, state.sensorWidthMm, value),
+    };
+  } else if (key === 'height') {
+    const focalLengthMm = averagePhysicalFocalLengthMm(state);
+    state = {
+      ...state,
+      height: value,
+      fy: focalPixelsFromPhysical(focalLengthMm, state.sensorHeightMm, value),
+    };
   } else {
     state = { ...state, [key]: value };
   }
+  clampDepthPlanes();
+  refreshPanels();
+  markCalibrationDirty();
+}
+
+function handlePhysicalCameraChange(key: PhysicalCameraPanelKey, value: number): void {
+  if (key === 'focalLengthMm') {
+    const focalLengthMm = Math.max(0.1, value);
+    state = {
+      ...state,
+      fx: focalPixelsFromPhysical(focalLengthMm, state.sensorWidthMm, state.width),
+      fy: focalPixelsFromPhysical(focalLengthMm, state.sensorHeightMm, state.height),
+    };
+  } else if (key === 'sensorWidthMm') {
+    const focalLengthMm = averagePhysicalFocalLengthMm(state);
+    const sensorWidthMm = Math.max(0.1, value);
+    state = {
+      ...state,
+      sensorWidthMm,
+      fx: focalPixelsFromPhysical(focalLengthMm, sensorWidthMm, state.width),
+    };
+  } else {
+    const focalLengthMm = averagePhysicalFocalLengthMm(state);
+    const sensorHeightMm = Math.max(0.1, value);
+    state = {
+      ...state,
+      sensorHeightMm,
+      fy: focalPixelsFromPhysical(focalLengthMm, sensorHeightMm, state.height),
+    };
+  }
+
+  clampDepthPlanes();
+  refreshPanels();
+  markCalibrationDirty();
+}
+
+function handleRenderingChange(key: RenderingPanelKey, value: number): void {
+  state = { ...state, [key]: value };
   clampDepthPlanes();
   refreshPanels();
   markCalibrationDirty();
@@ -417,7 +530,9 @@ function resetState(): void {
   markCalibrationDirty();
 }
 
+physicalCameraPanel = createPhysicalCameraPanel(getPhysicalCameraValues(), handlePhysicalCameraChange);
 intrinsicPanel = createIntrinsicPanel(getIntrinsicValues(), handleIntrinsicChange, handlePrincipalPointToggle);
+renderingPanel = createRenderingPanel(getRenderingValues(), handleRenderingChange);
 extrinsicPanel = createExtrinsicPanel(getExtrinsicValues(), handleExtrinsicChange);
 matrixInspector = createMatrixInspector();
 pointInspector = createPointInspector({
@@ -432,7 +547,9 @@ pointInspector = createPointInspector({
 });
 
 controlMount.append(
+  physicalCameraPanel.element,
   intrinsicPanel.element,
+  renderingPanel.element,
   extrinsicPanel.element,
   pointInspector.element,
   matrixInspector.element,
@@ -534,6 +651,9 @@ function updateCalibrationConsumers(snapshot: CalibrationSnapshot): void {
     K: snapshot.K,
     width: state.width,
     height: state.height,
+    sensorWidthMm: state.sensorWidthMm,
+    sensorHeightMm: state.sensorHeightMm,
+    focalLengthMm: averagePhysicalFocalLengthMm(state),
     near: state.near,
     far: state.far,
     extrinsic: snapshot.extrinsic,

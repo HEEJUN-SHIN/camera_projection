@@ -8,8 +8,6 @@ export interface IntrinsicPanelValues {
   cx: number;
   cy: number;
   skew: number;
-  near: number;
-  far: number;
   showPrincipalPoint: boolean;
 }
 
@@ -42,8 +40,6 @@ const fields: FieldDefinition[] = [
   { key: 'cx', label: 'cx', step: 1, sliderMin: 0, sliderMax: (values) => values.width },
   { key: 'cy', label: 'cy', step: 1, sliderMin: 0, sliderMax: (values) => values.height },
   { key: 'skew', label: 'skew', step: 1, sliderMin: -500, sliderMax: 500 },
-  { key: 'near', label: 'Near', step: 0.01, min: 0.001, sliderMin: 0.001, sliderMax: 10 },
-  { key: 'far', label: 'Far', step: 0.1, min: 0.01, sliderMin: 1, sliderMax: 100 },
 ];
 
 function sliderBound(bound: SliderBound, values: IntrinsicPanelValues): number {

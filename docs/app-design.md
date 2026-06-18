@@ -8,11 +8,20 @@
 
 - Observer View: 카메라, frustum, world object, helper를 외부 시점에서 보는 화면
 - Camera Image View: 설정된 카메라가 실제로 보는 렌더링 결과
-- Camera Parameter Edit: intrinsics, pose, point, matrix 값을 수정하고 확인하는 패널
+- Camera Parameter Edit: 물리 카메라, intrinsics, rendering, pose, point, matrix 값을 수정하고 확인하는 패널
 
 Observer View는 이해를 돕기 위한 시각화 화면입니다.
 
 Camera Image View는 실제 calibrated camera로 scene을 렌더링한 결과입니다.
+
+Camera Parameter Edit는 성격이 다른 값을 분리해서 보여줍니다.
+
+- Physical Camera: 센서 크기와 mm 단위 focal length
+- OpenCV Intrinsics: `K`와 관련된 픽셀 단위 값과 이미지 크기
+- Rendering / Clipping: WebGL clipping에 쓰는 `near`, `far`
+- Camera Pose (World): world 기준 카메라 위치와 회전
+- Point Inspector: world point와 projection 검사
+- Matrix Inspector: 계산된 행렬 확인
 
 ## 렌더링 파이프라인
 
@@ -82,6 +91,8 @@ render target size = width x height
 
 Camera Image View의 clipping은 WebGL projection matrix의 `near`, `far`를 사용합니다.
 
+이 값들은 OpenCV intrinsic matrix `K`의 원소가 아니므로 Rendering / Clipping 패널에서 수정합니다.
+
 Observer View의 파란 image plane은 실제 near clipping plane 위치에 그립니다.
 
 ```text
@@ -108,6 +119,46 @@ camera coordinate origin = optical center
 ```
 
 렌즈 front는 `+Zcv` 방향을 쉽게 읽기 위한 시각적 표시입니다.
+
+## Physical Sensor Helper
+
+Observer View에는 물리 센서 helper도 함께 그립니다.
+
+기본값은 다음과 같습니다.
+
+```text
+sensor = 6.4 x 3.6 mm
+focal = 4.5 mm
+pixel size = 5.0 x 5.0 um
+```
+
+이 값은 기본 OpenCV intrinsic과 맞춰져 있습니다.
+
+```text
+image = 1280 x 720 px
+fx = 900
+fy = 900
+```
+
+센서 helper는 optical center 뒤쪽, 즉 camera coordinate의 `-Zcv` 방향에 놓입니다.
+
+```text
+sensor plane position = -focal_mm
+```
+
+화면에서 너무 작게 보이지 않도록 mm 값을 world unit으로 축소 변환해서 표시합니다.
+
+```text
+display scale = 0.04 world unit / mm
+```
+
+따라서 sensor plane과 focal length 표시는 실제 렌더링 projection을 바꾸는 물체가 아니라, 물리 카메라 개념을 읽기 위한 helper입니다.
+
+Physical Camera 패널의 pixel size는 직접 수정하는 값이 아니라 센서 크기와 이미지 해상도에서 계산되는 read-only 값입니다.
+
+기존 파란 image plane은 `near` clipping plane이고, 분홍 sensor plane은 물리 센서입니다.
+
+두 평면은 의미가 다릅니다.
 
 ## Point Inspector
 

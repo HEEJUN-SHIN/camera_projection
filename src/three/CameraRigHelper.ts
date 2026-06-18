@@ -11,10 +11,15 @@ export interface CameraRigHelperUpdate {
   K: Matrix3;
   width: number;
   height: number;
+  sensorWidthMm: number;
+  sensorHeightMm: number;
+  focalLengthMm: number;
   near: number;
   far: number;
   extrinsic: CameraExtrinsicCv;
 }
+
+const PHYSICAL_CAMERA_SCALE = 0.04;
 
 function disposeObject(object: THREE.Object3D): void {
   object.traverse((child) => {
@@ -62,7 +67,17 @@ export class CameraRigHelper {
     this.group.layers.set(1);
   }
 
-  update({ K, width, height, near, far, extrinsic }: CameraRigHelperUpdate): void {
+  update({
+    K,
+    width,
+    height,
+    sensorWidthMm,
+    sensorHeightMm,
+    focalLengthMm,
+    near,
+    far,
+    extrinsic,
+  }: CameraRigHelperUpdate): void {
     for (const child of [...this.group.children]) {
       this.group.remove(child);
       disposeObject(child);
@@ -76,10 +91,16 @@ export class CameraRigHelper {
     bodyRig.name = 'Target camera body in OpenCV pose';
     bodyRig.matrixAutoUpdate = false;
     setThreeMatrix4FromRowMajor(bodyRig.matrix, cameraToWorldCv);
-    const body = new THREE.Mesh(
-      new THREE.BoxGeometry(0.42, 0.24, 0.24),
-      new THREE.MeshBasicMaterial({ color: 0xf8fafc, wireframe: true }),
+    const bodyBoxGeometry = new THREE.BoxGeometry(0.42, 0.24, 0.24);
+    const body = new THREE.LineSegments(
+      new THREE.EdgesGeometry(bodyBoxGeometry),
+      new THREE.LineBasicMaterial({
+        color: 0xf8fafc,
+        transparent: true,
+        opacity: 0.9,
+      }),
     );
+    bodyBoxGeometry.dispose();
     body.position.set(0, 0, -0.16);
     const lensBarrel = new THREE.Mesh(
       new THREE.CylinderGeometry(0.105, 0.12, 0.04, 32, 1, true),
@@ -98,7 +119,65 @@ export class CameraRigHelper {
       new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide }),
     );
     lensFront.position.set(0, 0, -0.002);
-    bodyRig.add(body, lensBarrel, lensFront);
+    const sensorWidth = Math.max(0.04, sensorWidthMm * PHYSICAL_CAMERA_SCALE);
+    const sensorHeight = Math.max(0.04, sensorHeightMm * PHYSICAL_CAMERA_SCALE);
+    const focalDistance = Math.max(0.02, focalLengthMm * PHYSICAL_CAMERA_SCALE);
+    const sensorPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(sensorWidth, sensorHeight),
+      new THREE.MeshBasicMaterial({
+        color: 0xf472b6,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.24,
+        depthWrite: false,
+      }),
+    );
+    sensorPlane.position.set(0, 0, -focalDistance);
+    const halfSensorWidth = sensorWidth / 2;
+    const halfSensorHeight = sensorHeight / 2;
+    const sensorOutlineGeometry = new THREE.BufferGeometry();
+    sensorOutlineGeometry.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute(
+        [
+          -halfSensorWidth,
+          -halfSensorHeight,
+          0,
+          halfSensorWidth,
+          -halfSensorHeight,
+          0,
+          halfSensorWidth,
+          -halfSensorHeight,
+          0,
+          halfSensorWidth,
+          halfSensorHeight,
+          0,
+          halfSensorWidth,
+          halfSensorHeight,
+          0,
+          -halfSensorWidth,
+          halfSensorHeight,
+          0,
+          -halfSensorWidth,
+          halfSensorHeight,
+          0,
+          -halfSensorWidth,
+          -halfSensorHeight,
+          0,
+        ],
+        3,
+      ),
+    );
+    const sensorOutline = new THREE.LineSegments(
+      sensorOutlineGeometry,
+      new THREE.LineBasicMaterial({
+        color: 0xf472b6,
+        transparent: true,
+        opacity: 0.95,
+      }),
+    );
+    sensorOutline.position.copy(sensorPlane.position);
+    bodyRig.add(body, lensBarrel, lensFront, sensorPlane, sensorOutline);
     bodyRig.updateMatrixWorld(true);
     this.group.add(bodyRig);
 
@@ -108,6 +187,16 @@ export class CameraRigHelper {
     this.group.add(createArrow(center, xAxisWorld, 0.8, 0xef4444, '+Xcv'));
     this.group.add(createArrow(center, yAxisWorld, 0.8, 0x22c55e, '+Ycv'));
     this.group.add(createArrow(center, zAxisWorld, 1.05, 0x3b82f6, '+Zcv'));
+    this.group.add(
+      createArrow(
+        center,
+        [-zAxisWorld[0], -zAxisWorld[1], -zAxisWorld[2]],
+        focalDistance,
+        0xfacc15,
+        `f=${focalLengthMm.toFixed(1)}mm`,
+        { labelFontSize: 18, labelScale: [0.12, 0.045] },
+      ),
+    );
 
     const imagePlaneDistance = near;
     const frustumDistance = far;

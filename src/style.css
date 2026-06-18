@@ -186,6 +186,31 @@ select {
   margin: -2px 0 10px 86px;
 }
 
+.derived-list {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0 86px;
+}
+
+.derived-row {
+  display: grid;
+  grid-template-columns: 74px 1fr;
+  gap: 8px;
+  margin: 0;
+  color: #617085;
+  font-size: 0.78rem;
+}
+
+.derived-row dt,
+.derived-row dd {
+  margin: 0;
+}
+
+.derived-row strong {
+  color: #1f2937;
+  font-weight: 680;
+}
+
 button {
   min-height: 34px;
   border: 1px solid #cfd7e6;
@@ -513,6 +538,16 @@ button:hover {
 .legend-plane {
   background: rgba(56, 189, 248, 0.45);
   border-color: #38bdf8;
+}
+
+.legend-sensor {
+  background: rgba(244, 114, 182, 0.45);
+  border-color: #f472b6;
+}
+
+.legend-focal {
+  background: #facc15;
+  border-color: #facc15;
 }
 
 .legend-frustum {

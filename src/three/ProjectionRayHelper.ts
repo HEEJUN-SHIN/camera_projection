@@ -4,6 +4,11 @@ import type { Vec3 } from '../camera/types';
 const reusableStart = new THREE.Vector3();
 const reusableEnd = new THREE.Vector3();
 
+interface ArrowOptions {
+  labelScale?: readonly [number, number];
+  labelFontSize?: number;
+}
+
 export function createLineSegments(
   segments: Array<readonly [Vec3, Vec3]>,
   color: THREE.ColorRepresentation,
@@ -32,6 +37,7 @@ export function createArrow(
   length: number,
   color: THREE.ColorRepresentation,
   label?: string,
+  options: ArrowOptions = {},
 ): THREE.Group {
   const group = new THREE.Group();
   reusableStart.set(origin[0], origin[1], origin[2]);
@@ -45,7 +51,7 @@ export function createArrow(
     canvas.height = 48;
     const context = canvas.getContext('2d');
     if (context) {
-      context.font = '24px sans-serif';
+      context.font = `${options.labelFontSize ?? 24}px sans-serif`;
       context.fillStyle = '#f8fafc';
       context.strokeStyle = '#0f172a';
       context.lineWidth = 5;
@@ -59,7 +65,8 @@ export function createArrow(
         origin[1] + direction[1] * length * 1.1,
         origin[2] + direction[2] * length * 1.1,
       );
-      sprite.scale.set(0.32, 0.12, 1);
+      const [scaleX, scaleY] = options.labelScale ?? [0.32, 0.12];
+      sprite.scale.set(scaleX, scaleY, 1);
       group.add(sprite);
     }
   }
