@@ -81,13 +81,24 @@ export class CameraRigHelper {
       new THREE.MeshBasicMaterial({ color: 0xf8fafc, wireframe: true }),
     );
     body.position.set(0, 0, -0.16);
-    const lens = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.09, 0.11, 0.18, 24),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, wireframe: true }),
+    const lensBarrel = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.105, 0.12, 0.04, 32, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.26,
+        depthWrite: false,
+      }),
     );
-    lens.rotation.x = Math.PI / 2;
-    lens.position.set(0, 0, 0.05);
-    bodyRig.add(body, lens);
+    lensBarrel.rotation.x = Math.PI / 2;
+    lensBarrel.position.set(0, 0, -0.02);
+    const lensFront = new THREE.Mesh(
+      new THREE.RingGeometry(0.085, 0.105, 32),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide }),
+    );
+    lensFront.position.set(0, 0, -0.002);
+    bodyRig.add(body, lensBarrel, lensFront);
     bodyRig.updateMatrixWorld(true);
     this.group.add(bodyRig);
 
