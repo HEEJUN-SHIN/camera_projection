@@ -1,15 +1,24 @@
 # Camera Calibration Visualizer
 
-First MVP of a browser-based educational tool for understanding how OpenCV pinhole camera calibration parameters map to Three.js/WebGL rendering.
+A browser-based educational visualizer for understanding how OpenCV pinhole camera calibration parameters map to Three.js/WebGL rendering.
 
-## Run
+The app shows the same calibrated scene from two views:
+
+- Observer View: an external 3D view of the camera, frustum, helper planes, rays, and world objects.
+- Camera Image View: the rendered image produced by the calibrated camera.
+
+## Run Locally
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open the local Vite URL printed by the dev server.
+Open the local Vite URL printed by the dev server, usually:
+
+```text
+http://localhost:5173/
+```
 
 Run tests with:
 
@@ -17,31 +26,95 @@ Run tests with:
 npm test
 ```
 
+Build a production bundle with:
+
+```bash
+npm run build
+```
+
 ## What It Demonstrates
 
-- OpenCV-style intrinsics `K = [fx skew cx; 0 fy cy; 0 0 1]`
+- OpenCV intrinsic matrix `K = [fx skew cx; 0 fy cy; 0 0 1]`
 - OpenCV world-to-camera extrinsics `[R | t]`
 - Why `t` is not the camera position
-- Conversion from OpenCV camera space `(+X right, +Y down, +Z forward)` to Three.js/WebGL camera space `(+X right, +Y up, -Z forward)`
-- A calibrated WebGL projection matrix built from `K`, image size, near, and far
-- CPU-projected marker positions over the target camera render
-- Separate Observer View and Camera Image View using a single `WebGLRenderer`
+- Camera pose as world-space camera center plus orientation
+- OpenCV camera coordinates: `+X` right, `+Y` down, `+Z` forward
+- Conversion from OpenCV camera space to Three.js/WebGL camera space
+- WebGL projection matrix construction from `K`, image size, near, and far
+- CPU projection checks against the WebGL-rendered camera image
+- Physical camera interpretation through sensor size, pixel size, and focal length in mm
 
-## MVP Controls
+## UI Overview
 
-The left panel edits logical image size, `fx`, `fy`, `cx`, `cy`, `skew`, near/far clipping, camera center, and Euler pose controls backed by an internal quaternion. Presets cover centered, wide-angle, telephoto, shifted principal point, non-square pixels, skew, and a dolly/zoom comparison.
+The main canvas is split into two panes:
 
-Camera Image View shows the rendered target camera image by default. Principal point and selected-point projection markers are available as debug overlays in the left panel; they are not 3D scene objects.
+- `Observer View` for camera helpers and the 3D scene
+- `Camera Image View` for the calibrated render target
+
+The parameter editor is below the views and is split into focused panels:
+
+- `Physical Camera`: sensor width/height, focal length in mm, derived pixel size
+- `OpenCV Intrinsics`: image size, `fx`, `fy`, FOV, `cx`, `cy`, `skew`
+- `Rendering / Clipping`: WebGL `near` and `far`
+- `Camera Pose (World)`: world-space camera center and yaw/pitch/roll
+- `Point Inspector`: user-defined world points and their projection values
+- `Matrix Inspector`: computed `K`, `R`, `t`, `[R | t]`, and WebGL matrices
+
+Observer helpers can be toggled individually:
+
+- Camera body
+- Lens front
+- CV axes
+- Near image plane
+- Normalized image plane
+- Image axes
+- Sensor plane
+- Sensor axes
+- Focal length
+- Frustum
+- Projection rays
+
+## Projection Flow
+
+The Point Inspector follows the OpenCV projection pipeline:
+
+```text
+Pw
+  -> Pc = R * Pw + t
+  -> normalized image coordinate: x = X/Z, y = Y/Z
+  -> pixel coordinate: u, v
+```
+
+Physical sensor values are not required for projection. They are included so `fx` and `fy` can be interpreted in real-world units:
+
+```text
+fx = focal_mm * image_width_px  / sensor_width_mm
+fy = focal_mm * image_height_px / sensor_height_mm
+```
+
+## Notes
+
+The app includes in-app notes loaded from Markdown:
+
+- `docs/concepts.md`: camera calibration concepts
+- `docs/app-design.md`: how this visualizer renders and organizes helpers
+- `docs/conventions.md`: coordinate and projection conventions
 
 ## Project Structure
 
 ```text
-src/camera/       Pure OpenCV and projection math
-src/three/        Three.js calibrated camera, render targets, and helpers
-src/scene/        Asymmetric test scene and fixed test points
-src/ui/           Plain DOM panels and inspectors
+src/camera/       OpenCV camera, extrinsic, intrinsic, and projection math
+src/three/        Three.js calibrated camera, render targets, and visual helpers
+src/scene/        Test scene geometry
+src/ui/           Plain DOM panels, notes modal, and inspectors
 src/tests/        Vitest coverage for projection and pose conversion
-docs/             Coordinate and projection convention notes
+docs/             Concept, design, and convention notes
 ```
 
-Lens distortion is intentionally out of scope for this MVP.
+## Scope
+
+Lens distortion is intentionally out of scope for now. The project focuses on the pinhole camera model and the relationship between OpenCV calibration math and WebGL rendering.
+
+## License
+
+No license has been selected yet.
