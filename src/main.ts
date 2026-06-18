@@ -121,6 +121,7 @@ app.innerHTML = `
     <aside class="control-panel">
       <header class="app-header">
         <h1>Camera Parameter Edit</h1>
+        <button type="button" class="header-reset-button" id="resetAllButton">Reset All</button>
       </header>
       <div id="controlMount"></div>
     </aside>
@@ -128,6 +129,7 @@ app.innerHTML = `
 `;
 
 const controlMount = document.querySelector<HTMLDivElement>('#controlMount')!;
+const resetAllButton = document.querySelector<HTMLButtonElement>('#resetAllButton')!;
 const stage = document.querySelector<HTMLElement>('#stage')!;
 const observerPane = document.querySelector<HTMLElement>('#observerPane')!;
 const imagePane = document.querySelector<HTMLElement>('#imagePane')!;
@@ -178,6 +180,15 @@ function radians(degrees: number): number {
 
 function degrees(radiansValue: number): number {
   return (radiansValue * 180) / Math.PI;
+}
+
+function focalLengthFromFov(size: number, fovDeg: number): number {
+  const clampedFov = Math.min(179.9, Math.max(0.1, fovDeg));
+  return size / (2 * Math.tan(radians(clampedFov) / 2));
+}
+
+function fovFromFocalLength(size: number, focalLength: number): number {
+  return degrees(2 * Math.atan(size / (2 * focalLength)));
 }
 
 function quaternionToEulerDegrees(quaternion: Quaternion): EulerDegrees {
@@ -231,6 +242,8 @@ function getIntrinsicValues() {
     height: state.height,
     fx: state.fx,
     fy: state.fy,
+    fovXDeg: fovFromFocalLength(state.width, state.fx),
+    fovYDeg: fovFromFocalLength(state.height, state.fy),
     cx: state.cx,
     cy: state.cy,
     skew: state.skew,
@@ -296,7 +309,13 @@ function refreshPanels(): void {
 }
 
 function handleIntrinsicChange(key: IntrinsicPanelKey, value: number): void {
-  state = { ...state, [key]: value };
+  if (key === 'fovXDeg') {
+    state = { ...state, fx: focalLengthFromFov(state.width, value) };
+  } else if (key === 'fovYDeg') {
+    state = { ...state, fy: focalLengthFromFov(state.height, value) };
+  } else {
+    state = { ...state, [key]: value };
+  }
   clampDepthPlanes();
   refreshPanels();
   markCalibrationDirty();
@@ -385,7 +404,7 @@ function resetState(): void {
   markCalibrationDirty();
 }
 
-intrinsicPanel = createIntrinsicPanel(getIntrinsicValues(), handleIntrinsicChange, handlePrincipalPointToggle, resetState);
+intrinsicPanel = createIntrinsicPanel(getIntrinsicValues(), handleIntrinsicChange, handlePrincipalPointToggle);
 extrinsicPanel = createExtrinsicPanel(getExtrinsicValues(), handleExtrinsicChange);
 matrixInspector = createMatrixInspector();
 pointInspector = createPointInspector({
@@ -405,6 +424,7 @@ controlMount.append(
   pointInspector.element,
   matrixInspector.element,
 );
+resetAllButton.addEventListener('click', resetState);
 
 function makePointInspection(point: TestPoint, snapshot: CalibrationSnapshot): PointInspection {
   const projection = projectWorldToPixel(point.world, snapshot.K, snapshot.extrinsic.R, snapshot.extrinsic.t);
