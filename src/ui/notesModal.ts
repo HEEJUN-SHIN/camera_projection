@@ -4,6 +4,8 @@ export interface NotesModal {
   close(): void;
 }
 
+let nextDialogId = 1;
+
 function escapeHtml(value: string): string {
   return value
     .replaceAll('&', '&amp;')
@@ -98,14 +100,16 @@ function renderMarkdown(markdown: string): string {
   return html.join('');
 }
 
-export function createNotesModal(markdown: string): NotesModal {
+export function createNotesModal(markdown: string, title = 'Notes'): NotesModal {
+  const titleId = `notesTitle${nextDialogId}`;
+  nextDialogId += 1;
   const backdrop = document.createElement('div');
   backdrop.className = 'notes-backdrop';
   backdrop.hidden = true;
   backdrop.innerHTML = `
-    <section class="notes-dialog" role="dialog" aria-modal="true" aria-labelledby="notesTitle">
+    <section class="notes-dialog" role="dialog" aria-modal="true" aria-labelledby="${titleId}">
       <header class="notes-header">
-        <h2 id="notesTitle">Concept Notes</h2>
+        <h2 id="${titleId}">${escapeHtml(title)}</h2>
         <button type="button" class="notes-close-button" aria-label="Close concept notes">Close</button>
       </header>
       <article class="notes-content"></article>

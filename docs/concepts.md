@@ -1,6 +1,6 @@
 # 카메라 캘리브레이션 개념 정리
 
-이 노트는 이 visualizer에서 사용하는 카메라 수학과 UI 의미를 정리한 문서입니다.
+이 노트는 카메라 캘리브레이션의 기본 수학 개념을 정리한 문서입니다.
 
 ## 좌표계
 
@@ -20,7 +20,7 @@ Cw = (Cw.x, Cw.y, Cw.z)
 
 ## Camera Pose, R, t
 
-UI에서는 카메라 pose를 다음 값으로 다룹니다.
+카메라 pose는 보통 다음 값으로 생각할 수 있습니다.
 
 ```text
 world coordinate 기준 카메라 중심 Cw
@@ -40,7 +40,7 @@ t = -R * Cw
 Cw = -R^T * t
 ```
 
-그래서 UI에서 보는 `Cw.x / Cw.y / Cw.z`는 world 기준 카메라 위치이고, matrix inspector의 `t`는 OpenCV extrinsic translation입니다.
+그래서 `Cw`는 world 기준 카메라 위치이고, `t`는 OpenCV extrinsic translation입니다.
 
 ## Intrinsic Matrix K
 
@@ -89,11 +89,11 @@ fx = width  / (2 * tan(FOVx / 2))
 fy = height / (2 * tan(FOVy / 2))
 ```
 
-이 앱에서는 `fx`를 바꾸면 `FOVx`가 자동으로 바뀝니다.
+`fx`를 바꾸면 같은 이미지 크기에서 `FOVx`가 바뀝니다.
 
-`FOVx`를 바꾸면 `fx`가 자동으로 바뀝니다.
+반대로 `FOVx`를 정하면 `fx`를 계산할 수 있습니다.
 
-`fy`와 `FOVy`도 같은 방식으로 동기화됩니다.
+`fy`와 `FOVy`도 같은 관계입니다.
 
 ## Principal Point
 
@@ -142,39 +142,14 @@ near <= Pc.z <= far
 
 하지만 OpenCV intrinsic matrix 자체를 바꾸는 값은 아닙니다.
 
-Observer View의 파란 image plane은 실제 near clipping plane 위치에 그려집니다.
+## Optical Center와 Image Plane
 
-그래서 `Near`를 키우면 파란 plane이 카메라에서 멀어지고, 같은 FOV를 유지하기 때문에 plane 크기도 커집니다.
-
-물체가 이 near plane보다 카메라에 가까워지면 Camera Image View에서 잘려 보이지 않습니다.
-
-## Observer View의 Helper
-
-카메라 바디와 렌즈 모양은 수학적으로 정확한 물리 카메라 모델이 아니라 시각적 helper입니다.
-
-수학적으로 중요한 점은 optical center입니다.
+Pinhole camera model에서 projection ray들은 optical center에서 만납니다.
 
 ```text
 camera coordinate origin = optical center = projection ray들이 모이는 점
 ```
 
-파란 image plane helper는 `Pc.z = near` 위치의 near clipping plane입니다.
+수학적으로 image plane은 projection을 설명하기 위한 평면입니다.
 
-실제 물리 센서를 뜻하는 것은 아니지만, Camera Image View에서 가까운 물체가 잘리는 기준과 같은 위치입니다.
-
-주황 frustum의 끝면은 `Pc.z = far` 위치의 far clipping plane입니다.
-
-## Point Inspector
-
-Point Inspector의 user point는 world coordinate 안에 직접 놓는 검사점입니다.
-
-선택한 point에 대해 다음 값들을 보여줍니다.
-
-- `Pw`: world coordinate에서의 점 위치
-- `Pc`: camera coordinate로 변환한 점 위치
-- `x/z, y/z`: normalized image coordinate
-- `u, v`: 최종 pixel coordinate
-
-`Selected point projection`을 켜면 Camera Image View에 투영 위치가 표시됩니다.
-
-Observer View에는 카메라 중심에서 선택한 point까지 이어지는 ray가 표시됩니다.
+물리 카메라의 실제 센서 위치와 반드시 같은 뜻은 아닙니다.

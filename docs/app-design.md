@@ -1,0 +1,140 @@
+# 앱 디자인 노트
+
+이 노트는 이 visualizer가 내부적으로 어떻게 화면을 만들고, helper들을 어떤 기준으로 그리는지 정리한 문서입니다.
+
+## 화면 구성
+
+앱은 크게 세 영역으로 구성됩니다.
+
+- Observer View: 카메라, frustum, world object, helper를 외부 시점에서 보는 화면
+- Camera Image View: 설정된 카메라가 실제로 보는 렌더링 결과
+- Camera Parameter Edit: intrinsics, pose, point, matrix 값을 수정하고 확인하는 패널
+
+Observer View는 이해를 돕기 위한 시각화 화면입니다.
+
+Camera Image View는 실제 calibrated camera로 scene을 렌더링한 결과입니다.
+
+## 렌더링 파이프라인
+
+이 앱은 전체 rasterizer를 직접 구현하지 않습니다.
+
+카메라 수식은 직접 만들고, 실제 mesh rasterization은 Three.js와 WebGL에 맡깁니다.
+
+한 점의 projection은 개념적으로 다음 흐름입니다.
+
+```text
+3D world point Pw
+  -> OpenCV extrinsic [R | t]
+  -> camera coordinate Pc
+  -> OpenCV K 기반 projection
+  -> WebGL clip space
+  -> GPU rasterization
+  -> Camera Image View texture
+```
+
+CPU에서 검사점 하나를 계산할 때는 OpenCV 수식을 직접 씁니다.
+
+```text
+Pc = R * Pw + t
+
+u = fx * X/Z + skew * Y/Z + cx
+v = fy * Y/Z + cy
+```
+
+하지만 mesh 전체를 그릴 때는 모든 픽셀을 CPU에서 직접 칠하지 않습니다.
+
+대신 같은 결과가 나오도록 OpenCV `K`, `R`, `t`를 WebGL camera matrix로 변환합니다.
+
+```text
+clip = ProjectionFromK * ViewFromOpenCV * Pw
+```
+
+그 다음 WebGL pipeline이 perspective divide와 rasterization을 수행합니다.
+
+```text
+ndc = clip.xyz / clip.w
+
+screen.x = (ndc.x + 1) * width / 2
+screen.y = (1 - ndc.y) * height / 2
+```
+
+정리하면 다음과 같습니다.
+
+- `R`, `t`, `K`, projection matrix 변환은 앱 코드에서 수식으로 구현
+- object surface가 실제 픽셀로 칠해지는 과정은 WebGL/GPU가 처리
+- Point Inspector의 `u, v`는 같은 OpenCV 수식을 CPU에서 한 점에 대해 계산한 검증값
+
+## Render Target
+
+Camera Image View는 target camera가 scene을 바로 화면에 그린 것이 아닙니다.
+
+먼저 logical camera resolution에 맞는 `WebGLRenderTarget`에 렌더링합니다.
+
+```text
+render target size = width x height
+```
+
+그 texture를 Camera Image View 영역에 맞춰 다시 표시합니다.
+
+이때 CSS 화면 크기는 달라질 수 있지만, `K`와 logical image size는 그대로 유지됩니다.
+
+## Near / Far와 Helper Plane
+
+Camera Image View의 clipping은 WebGL projection matrix의 `near`, `far`를 사용합니다.
+
+Observer View의 파란 image plane은 실제 near clipping plane 위치에 그립니다.
+
+```text
+blue image plane = Pc.z = near
+orange frustum end = Pc.z = far
+```
+
+그래서 `Near`를 키우면 파란 plane이 카메라에서 멀어지고 커집니다.
+
+같은 FOV에서 더 먼 plane을 그리면 가로/세로 크기가 커지기 때문입니다.
+
+object가 near plane보다 카메라에 가까워지면 Camera Image View에서 잘립니다.
+
+## Observer Helper
+
+Observer View의 카메라 body와 lens front는 물리적으로 정확한 카메라 모델이 아닙니다.
+
+방향과 pose를 읽기 쉽게 보여주는 helper입니다.
+
+중요한 기준점은 ray들이 모이는 optical center입니다.
+
+```text
+camera coordinate origin = optical center
+```
+
+렌즈 front는 `+Zcv` 방향을 쉽게 읽기 위한 시각적 표시입니다.
+
+## Point Inspector
+
+Point Inspector의 user point는 world coordinate 안에 직접 놓는 검사점입니다.
+
+선택한 point에 대해 다음 값을 계산합니다.
+
+- `Pw`: world coordinate에서의 점 위치
+- `Pc`: camera coordinate로 변환한 점 위치
+- `x/z, y/z`: normalized image coordinate
+- `u, v`: 최종 pixel coordinate
+
+`Selected point projection`을 켜면 다음 두 가지가 표시됩니다.
+
+- Camera Image View: 선택한 point의 projected marker
+- Observer View: camera center에서 선택 point까지 이어지는 ray
+
+## Slider와 Number Input
+
+파라미터 입력은 slider와 number input을 같이 사용합니다.
+
+slider는 빠르게 변화량을 보기 위한 편의 범위를 갖습니다.
+
+number input은 정확한 값을 직접 입력하기 위한 입력입니다.
+
+일부 값은 서로 dependency가 있습니다.
+
+예를 들어 `fx`와 `FOVx`는 같은 이미지 크기에서 서로 변환됩니다.
+
+그래서 `fx`를 바꾸면 `FOVx`가 업데이트되고, `FOVx`를 바꾸면 `fx`가 업데이트됩니다.

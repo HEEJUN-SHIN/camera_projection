@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import appDesignMarkdown from '../docs/app-design.md?raw';
 import conceptsMarkdown from '../docs/concepts.md?raw';
 import './style.css';
 import { makeIntrinsicMatrix } from './camera/intrinsic';
@@ -125,6 +126,7 @@ app.innerHTML = `
         <h1>Camera Parameter Edit</h1>
         <div class="header-actions">
           <button type="button" class="header-secondary-button" id="notesButton">Notes</button>
+          <button type="button" class="header-secondary-button" id="appDesignButton">App Design</button>
           <button type="button" class="header-reset-button" id="resetAllButton">Reset All</button>
         </div>
       </header>
@@ -135,6 +137,7 @@ app.innerHTML = `
 
 const controlMount = document.querySelector<HTMLDivElement>('#controlMount')!;
 const notesButton = document.querySelector<HTMLButtonElement>('#notesButton')!;
+const appDesignButton = document.querySelector<HTMLButtonElement>('#appDesignButton')!;
 const resetAllButton = document.querySelector<HTMLButtonElement>('#resetAllButton')!;
 const stage = document.querySelector<HTMLElement>('#stage')!;
 const observerPane = document.querySelector<HTMLElement>('#observerPane')!;
@@ -149,8 +152,10 @@ renderer.autoClear = false;
 renderer.setClearColor(0x10131a, 1);
 
 const { scene } = createTestScene();
-const notesModal = createNotesModal(conceptsMarkdown);
+const notesModal = createNotesModal(conceptsMarkdown, 'Concept Notes');
+const appDesignModal = createNotesModal(appDesignMarkdown, 'App Design Notes');
 app.append(notesModal.element);
+app.append(appDesignModal.element);
 const targetCamera = new CalibratedCamera();
 const cameraRigHelper = new CameraRigHelper();
 scene.add(cameraRigHelper.group);
@@ -433,6 +438,7 @@ controlMount.append(
   matrixInspector.element,
 );
 notesButton.addEventListener('click', notesModal.open);
+appDesignButton.addEventListener('click', appDesignModal.open);
 resetAllButton.addEventListener('click', resetState);
 
 function makePointInspection(point: TestPoint, snapshot: CalibrationSnapshot): PointInspection {
