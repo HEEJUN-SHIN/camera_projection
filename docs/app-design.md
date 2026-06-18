@@ -120,6 +120,16 @@ camera coordinate origin = optical center
 
 렌즈 front는 `+Zcv` 방향을 쉽게 읽기 위한 시각적 표시입니다.
 
+Observer View 오른쪽 위의 Helpers 패널에서 각 helper를 개별적으로 켜고 끌 수 있습니다.
+
+Image axes는 파란 image plane 위에 그려지는 `+u`, `+v` 방향입니다.
+
+축의 원점은 principal point ray가 near image plane과 만나는 지점입니다.
+
+Normalized plane은 OpenCV normalized image coordinate를 보여주기 위한 `Zcv = 1` 평면입니다.
+
+near image plane과 달리 clipping 값을 뜻하지 않고, `x = X/Z`, `y = Y/Z`가 놓이는 수학적 기준 평면입니다.
+
 ## Physical Sensor Helper
 
 Observer View에는 물리 센서 helper도 함께 그립니다.
@@ -159,6 +169,10 @@ Physical Camera 패널의 pixel size는 직접 수정하는 값이 아니라 센
 기존 파란 image plane은 `near` clipping plane이고, 분홍 sensor plane은 물리 센서입니다.
 
 두 평면은 의미가 다릅니다.
+
+Sensor axes는 분홍 sensor plane 위에 그려지는 `+xs`, `+ys` 방향입니다.
+
+이 방향은 image coordinate의 오른쪽/아래쪽 방향과 대응되도록 OpenCV camera-local `+Xcv`, `+Ycv`와 같은 방향으로 표시합니다.
 
 ## Point Inspector
 

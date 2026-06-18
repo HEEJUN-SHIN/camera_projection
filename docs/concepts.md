@@ -199,3 +199,44 @@ camera coordinate origin = optical center = projection ray들이 모이는 점
 수학적으로 image plane은 projection을 설명하기 위한 평면입니다.
 
 물리 카메라의 실제 센서 위치와 반드시 같은 뜻은 아닙니다.
+
+Normalized image plane은 OpenCV projection에서 자주 쓰는 `Zcv = 1` 평면입니다.
+
+camera coordinate의 점이 다음과 같을 때:
+
+```text
+Pc = (X, Y, Z)
+```
+
+normalized image coordinate는 다음처럼 계산됩니다.
+
+```text
+x = X / Z
+y = Y / Z
+```
+
+즉 normalized image plane 위의 점은 다음과 같이 볼 수 있습니다.
+
+```text
+(x, y, 1)
+```
+
+그 다음 intrinsic matrix `K`가 이 normalized coordinate를 pixel coordinate로 바꿉니다.
+
+```text
+u = fx * x + skew * y + cx
+v = fy * y + cy
+```
+
+이 앱에서 파란 image plane은 `near` clipping plane이고, 청록 normalized image plane은 `Zcv = 1` 평면입니다.
+
+Image plane 위의 `+u`, `+v` 축은 pixel coordinate의 증가 방향을 뜻합니다.
+
+```text
++u: 이미지 오른쪽
++v: 이미지 아래쪽
+```
+
+Sensor plane 위의 `+xs`, `+ys` 축은 물리 센서 위의 대응 방향입니다.
+
+이 앱에서는 OpenCV 관례에 맞춰 `+xs`는 이미지 오른쪽, `+ys`는 이미지 아래쪽에 대응되도록 표시합니다.

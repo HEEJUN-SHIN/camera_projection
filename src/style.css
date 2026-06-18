@@ -488,7 +488,7 @@ button:hover {
   z-index: 5;
   display: grid;
   gap: 5px;
-  width: min(230px, calc(100% - 20px));
+  width: min(260px, calc(100% - 20px));
   padding: 8px;
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 8px;
@@ -510,10 +510,17 @@ button:hover {
 .observer-help-row {
   position: relative;
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) 20px;
+  grid-template-columns: 16px 18px minmax(0, 1fr) 20px;
   align-items: center;
   gap: 6px;
   min-height: 22px;
+}
+
+.helper-toggle {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: #38bdf8;
 }
 
 .legend-swatch {
@@ -540,8 +547,23 @@ button:hover {
   border-color: #38bdf8;
 }
 
+.legend-normalized-plane {
+  background: rgba(20, 184, 166, 0.4);
+  border-color: #14b8a6;
+}
+
+.legend-image-axis {
+  background: linear-gradient(90deg, #ef4444 0 50%, #22c55e 50%);
+  border-color: rgba(255, 255, 255, 0.82);
+}
+
 .legend-sensor {
   background: rgba(244, 114, 182, 0.45);
+  border-color: #f472b6;
+}
+
+.legend-sensor-axis {
+  background: linear-gradient(90deg, #ef4444 0 50%, #22c55e 50%);
   border-color: #f472b6;
 }
 

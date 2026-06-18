@@ -16,7 +16,7 @@ import {
 } from './camera/projection';
 import type { CameraExtrinsicCv, Matrix3, Quaternion, Vec2, Vec3 } from './camera/types';
 import { CalibratedCamera } from './three/CalibratedCamera';
-import { CameraRigHelper } from './three/CameraRigHelper';
+import { CameraRigHelper, type CameraRigHelperVisibility } from './three/CameraRigHelper';
 import { createLineSegments } from './three/ProjectionRayHelper';
 import { createOrResizeRenderTarget } from './three/renderTargets';
 import { createTestScene, type TestPoint } from './scene/createTestScene';
@@ -57,6 +57,7 @@ interface AppState {
   selectedPointId: string;
   showPrincipalPoint: boolean;
   showProjectedPoint: boolean;
+  helperVisibility: CameraRigHelperVisibility;
 }
 
 interface CalibrationSnapshot {
@@ -86,48 +87,77 @@ app.innerHTML = `
           <div class="observer-help" aria-label="Observer helper legend">
             <div class="observer-help-title">Helpers</div>
             <div class="observer-help-row">
+              <input type="checkbox" class="helper-toggle" data-helper="cameraBody" aria-label="Toggle camera body" checked>
               <span class="legend-swatch legend-camera"></span>
               <span>Camera body</span>
               <button type="button" class="help-dot" aria-label="Camera body explanation">?</button>
               <span class="help-tooltip">Wireframe body drawn around the calibrated camera pose. Rays meet at the optical center, which is the camera-coordinate origin.</span>
             </div>
             <div class="observer-help-row">
+              <input type="checkbox" class="helper-toggle" data-helper="lensFront" aria-label="Toggle lens front" checked>
               <span class="legend-swatch legend-lens"></span>
               <span>Lens front</span>
               <button type="button" class="help-dot" aria-label="Lens front explanation">?</button>
               <span class="help-tooltip">Visual front ring attached to the body. It only shows the +Zcv viewing direction, not a physical lens model.</span>
             </div>
             <div class="observer-help-row">
+              <input type="checkbox" class="helper-toggle" data-helper="cvAxes" aria-label="Toggle CV axes" checked>
               <span class="legend-swatch legend-axis"></span>
               <span>CV axes</span>
               <button type="button" class="help-dot" aria-label="OpenCV axes explanation">?</button>
               <span class="help-tooltip">Camera-local OpenCV axes from the optical center: +X right, +Y down, +Z forward through the lens front.</span>
             </div>
             <div class="observer-help-row">
+              <input type="checkbox" class="helper-toggle" data-helper="imagePlane" aria-label="Toggle image plane" checked>
               <span class="legend-swatch legend-plane"></span>
               <span>Image plane</span>
               <button type="button" class="help-dot" aria-label="Image plane explanation">?</button>
               <span class="help-tooltip">Near clipping image plane at Pc.z = near. Objects closer than this plane are clipped from the camera image.</span>
             </div>
             <div class="observer-help-row">
+              <input type="checkbox" class="helper-toggle" data-helper="normalizedImagePlane" aria-label="Toggle normalized image plane" checked>
+              <span class="legend-swatch legend-normalized-plane"></span>
+              <span>Normalized plane</span>
+              <button type="button" class="help-dot" aria-label="Normalized image plane explanation">?</button>
+              <span class="help-tooltip">OpenCV normalized image plane at Zcv = 1. Points on this plane use coordinates x = X/Z and y = Y/Z before K maps them to pixels.</span>
+            </div>
+            <div class="observer-help-row">
+              <input type="checkbox" class="helper-toggle" data-helper="imageAxes" aria-label="Toggle image axes" checked>
+              <span class="legend-swatch legend-image-axis"></span>
+              <span>Image axes</span>
+              <button type="button" class="help-dot" aria-label="Image axes explanation">?</button>
+              <span class="help-tooltip">+u and +v directions drawn on the near image plane. The axis origin is where the principal-point ray meets the plane.</span>
+            </div>
+            <div class="observer-help-row">
+              <input type="checkbox" class="helper-toggle" data-helper="sensorPlane" aria-label="Toggle sensor plane" checked>
               <span class="legend-swatch legend-sensor"></span>
               <span>Sensor plane</span>
               <button type="button" class="help-dot" aria-label="Sensor plane explanation">?</button>
               <span class="help-tooltip">Physical sensor plane behind the optical center. Its size comes from Sensor W/H and is scaled for display.</span>
             </div>
             <div class="observer-help-row">
+              <input type="checkbox" class="helper-toggle" data-helper="sensorAxes" aria-label="Toggle sensor axes" checked>
+              <span class="legend-swatch legend-sensor-axis"></span>
+              <span>Sensor axes</span>
+              <button type="button" class="help-dot" aria-label="Sensor axes explanation">?</button>
+              <span class="help-tooltip">Physical sensor +x and +y directions in the sensor plane. They correspond to image right and image down.</span>
+            </div>
+            <div class="observer-help-row">
+              <input type="checkbox" class="helper-toggle" data-helper="focalLength" aria-label="Toggle focal length" checked>
               <span class="legend-swatch legend-focal"></span>
               <span>Focal length</span>
               <button type="button" class="help-dot" aria-label="Focal length explanation">?</button>
               <span class="help-tooltip">Physical distance from the optical center to the sensor plane. Pixel focal values are computed from this distance and sensor size.</span>
             </div>
             <div class="observer-help-row">
+              <input type="checkbox" class="helper-toggle" data-helper="frustum" aria-label="Toggle frustum" checked>
               <span class="legend-swatch legend-frustum"></span>
               <span>Frustum</span>
               <button type="button" class="help-dot" aria-label="Frustum explanation">?</button>
               <span class="help-tooltip">Camera view volume derived from K, image size, near, and far. The blue plane is near; the orange end is far.</span>
             </div>
             <div class="observer-help-row">
+              <input type="checkbox" class="helper-toggle" data-helper="rays" aria-label="Toggle rays" checked>
               <span class="legend-swatch legend-rays"></span>
               <span>Rays</span>
               <button type="button" class="help-dot" aria-label="Projection rays explanation">?</button>
@@ -163,6 +193,7 @@ const stage = document.querySelector<HTMLElement>('#stage')!;
 const observerPane = document.querySelector<HTMLElement>('#observerPane')!;
 const imagePane = document.querySelector<HTMLElement>('#imagePane')!;
 const imageOverlay = document.querySelector<HTMLElement>('#imageOverlay')!;
+const helperToggleInputs = Array.from(document.querySelectorAll<HTMLInputElement>('.helper-toggle'));
 const canvas = document.querySelector<HTMLCanvasElement>('#webglCanvas')!;
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -263,6 +294,22 @@ function quaternionFromEulerDegrees(eulerDeg: EulerDegrees): Quaternion {
   return { x: quaternion.x, y: quaternion.y, z: quaternion.z, w: quaternion.w };
 }
 
+function makeDefaultHelperVisibility(): CameraRigHelperVisibility {
+  return {
+    cameraBody: true,
+    lensFront: true,
+    cvAxes: true,
+    imagePlane: true,
+    normalizedImagePlane: true,
+    imageAxes: true,
+    sensorPlane: true,
+    sensorAxes: true,
+    focalLength: true,
+    frustum: true,
+    rays: true,
+  };
+}
+
 function makeDefaultState(): AppState {
   const eulerDeg = { yawDeg: 180, pitchDeg: 0, rollDeg: 180 };
   return {
@@ -284,6 +331,7 @@ function makeDefaultState(): AppState {
     selectedPointId: '',
     showPrincipalPoint: false,
     showProjectedPoint: false,
+    helperVisibility: makeDefaultHelperVisibility(),
   };
 }
 
@@ -380,6 +428,19 @@ function refreshPanels(): void {
     selectedPointId: state.selectedPointId,
     showProjectedPoint: state.showProjectedPoint,
   });
+}
+
+function isHelperVisibilityKey(value: string): value is keyof CameraRigHelperVisibility {
+  return value in state.helperVisibility;
+}
+
+function refreshHelperToggles(): void {
+  for (const input of helperToggleInputs) {
+    const helper = input.dataset.helper;
+    if (helper && isHelperVisibilityKey(helper)) {
+      input.checked = state.helperVisibility[helper];
+    }
+  }
 }
 
 function handleIntrinsicChange(key: IntrinsicPanelKey, value: number): void {
@@ -527,6 +588,7 @@ function resetState(): void {
   state = makeDefaultState();
   nextPointIndex = 1;
   refreshPanels();
+  refreshHelperToggles();
   markCalibrationDirty();
 }
 
@@ -557,6 +619,22 @@ controlMount.append(
 notesButton.addEventListener('click', notesModal.open);
 appDesignButton.addEventListener('click', appDesignModal.open);
 resetAllButton.addEventListener('click', resetState);
+for (const input of helperToggleInputs) {
+  input.addEventListener('change', () => {
+    const helper = input.dataset.helper;
+    if (!helper || !isHelperVisibilityKey(helper)) {
+      return;
+    }
+    state = {
+      ...state,
+      helperVisibility: {
+        ...state.helperVisibility,
+        [helper]: input.checked,
+      },
+    };
+    markCalibrationDirty();
+  });
+}
 
 function makePointInspection(point: TestPoint, snapshot: CalibrationSnapshot): PointInspection {
   const projection = projectWorldToPixel(point.world, snapshot.K, snapshot.extrinsic.R, snapshot.extrinsic.t);
@@ -657,6 +735,7 @@ function updateCalibrationConsumers(snapshot: CalibrationSnapshot): void {
     near: state.near,
     far: state.far,
     extrinsic: snapshot.extrinsic,
+    visibility: state.helperVisibility,
   });
 
   const point = selectedPoint();
@@ -873,5 +952,6 @@ function render(): void {
 }
 
 refreshPanels();
+refreshHelperToggles();
 markCalibrationDirty();
 render();

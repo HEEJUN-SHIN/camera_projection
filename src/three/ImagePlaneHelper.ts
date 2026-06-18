@@ -28,7 +28,11 @@ export function makeImagePlaneCameraPoints(
   });
 }
 
-export function createImagePlaneMesh(cornersWorld: Vec3[]): THREE.Mesh {
+export function createImagePlaneMesh(
+  cornersWorld: Vec3[],
+  color: THREE.ColorRepresentation = 0x38bdf8,
+  opacity = 0.16,
+): THREE.Mesh {
   const vertices = new Float32Array([
     ...cornersWorld[0],
     ...cornersWorld[1],
@@ -44,16 +48,20 @@ export function createImagePlaneMesh(cornersWorld: Vec3[]): THREE.Mesh {
   return new THREE.Mesh(
     geometry,
     new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
+      color,
       transparent: true,
-      opacity: 0.16,
+      opacity,
       side: THREE.DoubleSide,
       depthWrite: false,
     }),
   );
 }
 
-export function createImagePlaneOutline(cornersWorld: Vec3[]): THREE.LineSegments {
+export function createImagePlaneOutline(
+  cornersWorld: Vec3[],
+  color: THREE.ColorRepresentation = 0x38bdf8,
+  opacity = 0.95,
+): THREE.LineSegments {
   return createLineSegments(
     [
       [cornersWorld[0], cornersWorld[1]],
@@ -61,7 +69,7 @@ export function createImagePlaneOutline(cornersWorld: Vec3[]): THREE.LineSegment
       [cornersWorld[2], cornersWorld[3]],
       [cornersWorld[3], cornersWorld[0]],
     ],
-    0x38bdf8,
-    0.95,
+    color,
+    opacity,
   );
 }
