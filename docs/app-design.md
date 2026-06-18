@@ -39,7 +39,11 @@ Render Lab은 같은 split view 구성을 사용하지만 목적이 다릅니다
 
 현재 Render Lab에서 실제 픽셀을 그리는 모드는 `WebGL Reference`입니다.
 
-`CPU Projection`, `CPU Raster`, `Depth Buffer`, `Barycentric`은 앞으로 직접 구현할 CPU rendering pipeline을 위한 자리입니다.
+`CPU Projection`은 CPU에서 mesh vertex를 직접 `Pw -> Pc -> u, v`로 투영한 뒤, Camera Image View 위에 projected edge와 vertex overlay를 그립니다.
+
+이 단계는 아직 triangle 내부를 칠하지 않습니다.
+
+`CPU Raster`, `Depth Buffer`, `Barycentric`은 앞으로 직접 구현할 CPU rendering pipeline을 위한 자리입니다.
 
 ## 렌더링 파이프라인
 

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { poseToExtrinsic } from '../../camera/extrinsic';
 import { makeIntrinsicMatrix } from '../../camera/intrinsic';
+import { projectWorldToPixel } from '../../camera/projection';
 import type { CameraExtrinsicCv, Matrix3, Quaternion, Vec3 } from '../../camera/types';
 import { createTestScene } from '../../scene/createTestScene';
 import { CalibratedCamera } from '../../three/CalibratedCamera';
@@ -54,6 +55,12 @@ interface PixelSample {
   rgba: [number, number, number, number];
 }
 
+interface CpuProjectionStats {
+  vertices: number;
+  edges: number;
+  clippedVertices: number;
+}
+
 interface Panel {
   element: HTMLElement;
   refresh(): void;
@@ -85,11 +92,13 @@ interface FieldDefinition {
 
 const renderModes: { value: RenderMode; label: string; implemented: boolean }[] = [
   { value: 'webgl', label: 'WebGL Reference', implemented: true },
-  { value: 'cpuProjection', label: 'CPU Projection', implemented: false },
+  { value: 'cpuProjection', label: 'CPU Projection', implemented: true },
   { value: 'cpuRaster', label: 'CPU Raster', implemented: false },
   { value: 'depth', label: 'Depth Buffer', implemented: false },
   { value: 'barycentric', label: 'Barycentric', implemented: false },
 ];
+
+const TARGET_RENDER_LAYER = 0;
 
 const cameraFields: FieldDefinition[] = [
   { key: 'width', label: 'Width', step: 1, min: 160, max: 1920 },
@@ -391,12 +400,17 @@ function createCameraPanel(state: RenderState, onChange: (key: CameraFieldKey, v
   };
 }
 
-function createPipelinePanel(state: RenderState): Panel {
+function createPipelinePanel(
+  state: RenderState,
+  statsRef: () => CpuProjectionStats,
+): Panel {
   const section = document.createElement('section');
   section.className = 'control-section';
   const modeValue = document.createElement('strong');
   const implementationValue = document.createElement('strong');
   const targetValue = document.createElement('strong');
+  const cpuVerticesValue = document.createElement('strong');
+  const cpuEdgesValue = document.createElement('strong');
   const noteValue = document.createElement('p');
   noteValue.className = 'panel-note';
   section.innerHTML = '<h2>Raster Pipeline</h2>';
@@ -404,6 +418,8 @@ function createPipelinePanel(state: RenderState): Panel {
     makeKvRow('Mode', modeValue),
     makeKvRow('Status', implementationValue),
     makeKvRow('Target', targetValue),
+    makeKvRow('CPU vertices', cpuVerticesValue),
+    makeKvRow('CPU edges', cpuEdgesValue),
     noteValue,
   );
 
@@ -413,9 +429,18 @@ function createPipelinePanel(state: RenderState): Panel {
       modeValue.textContent = modeLabel(state.mode);
       implementationValue.textContent = modeImplemented(state.mode) ? 'Active' : 'Planned';
       targetValue.textContent = `${state.width} x ${state.height}`;
-      noteValue.textContent = modeImplemented(state.mode)
-        ? 'The scene is rendered through the calibrated WebGL projection matrix.'
-        : 'This mode is intentionally a placeholder until we implement the CPU pipeline step by step.';
+      const stats = statsRef();
+      cpuVerticesValue.textContent = state.mode === 'cpuProjection'
+        ? `${stats.vertices} visible, ${stats.clippedVertices} clipped`
+        : '-';
+      cpuEdgesValue.textContent = state.mode === 'cpuProjection' ? String(stats.edges) : '-';
+      if (state.mode === 'webgl') {
+        noteValue.textContent = 'The scene is rendered through the calibrated WebGL projection matrix.';
+      } else if (state.mode === 'cpuProjection') {
+        noteValue.textContent = 'CPU projection transforms mesh vertices with OpenCV R, t, and K, then draws projected edges over the WebGL reference.';
+      } else {
+        noteValue.textContent = 'This mode is intentionally a placeholder until we implement the CPU pipeline step by step.';
+      }
     },
   };
 }
@@ -506,13 +531,18 @@ function isRenderLabHelper(object: THREE.Object3D): boolean {
   return false;
 }
 
+function isTargetRenderMesh(object: THREE.Object3D): object is THREE.Mesh {
+  return object instanceof THREE.Mesh &&
+    object.layers.isEnabled(TARGET_RENDER_LAYER) &&
+    !isRenderLabHelper(object);
+}
+
 function setSceneWireframe(scene: THREE.Scene, enabled: boolean): void {
   scene.traverse((object) => {
-    if (isRenderLabHelper(object)) {
+    if (!isTargetRenderMesh(object)) {
       return;
     }
-    const mesh = object as THREE.Mesh;
-    const material = mesh.material as THREE.Material | THREE.Material[] | undefined;
+    const material = object.material as THREE.Material | THREE.Material[] | undefined;
     const updateMaterial = (entry: THREE.Material) => {
       if ('wireframe' in entry) {
         (entry as THREE.Material & { wireframe: boolean }).wireframe = enabled;
@@ -535,7 +565,7 @@ function rebuildVertexMarkers(scene: THREE.Scene, target: THREE.Group, enabled: 
   scene.updateMatrixWorld(true);
   const positions: number[] = [];
   scene.traverse((object) => {
-    if (!(object instanceof THREE.Mesh) || isRenderLabHelper(object)) {
+    if (!isTargetRenderMesh(object)) {
       return;
     }
     const geometry = object.geometry as THREE.BufferGeometry | undefined;
@@ -568,6 +598,155 @@ function rebuildVertexMarkers(scene: THREE.Scene, target: THREE.Group, enabled: 
   points.userData.renderLabHelper = true;
   target.add(points);
   setLayerRecursive(target, 0);
+}
+
+function collectTriangleEdges(geometry: THREE.BufferGeometry): [number, number][] {
+  const position = geometry.attributes.position;
+  if (!position) {
+    return [];
+  }
+
+  const edges = new Set<string>();
+  const addEdge = (a: number, b: number) => {
+    const low = Math.min(a, b);
+    const high = Math.max(a, b);
+    edges.add(`${low}:${high}`);
+  };
+  const index = geometry.index;
+
+  if (index) {
+    for (let triangle = 0; triangle + 2 < index.count; triangle += 3) {
+      const a = index.getX(triangle);
+      const b = index.getX(triangle + 1);
+      const c = index.getX(triangle + 2);
+      addEdge(a, b);
+      addEdge(b, c);
+      addEdge(c, a);
+    }
+  } else {
+    for (let triangle = 0; triangle + 2 < position.count; triangle += 3) {
+      addEdge(triangle, triangle + 1);
+      addEdge(triangle + 1, triangle + 2);
+      addEdge(triangle + 2, triangle);
+    }
+  }
+
+  return [...edges].map((edge) => {
+    const [a, b] = edge.split(':').map(Number);
+    return [a, b];
+  });
+}
+
+function createSvgElement<K extends keyof SVGElementTagNameMap>(tagName: K): SVGElementTagNameMap[K] {
+  return document.createElementNS('http://www.w3.org/2000/svg', tagName);
+}
+
+function createCpuProjectionOverlay({
+  scene,
+  state,
+  snapshot,
+  contentRect,
+  overlayRect,
+}: {
+  scene: THREE.Scene;
+  state: RenderState;
+  snapshot: RenderSnapshot;
+  contentRect: DOMRectReadOnly;
+  overlayRect: DOMRectReadOnly;
+}): { element: SVGSVGElement; stats: CpuProjectionStats } {
+  const svg = createSvgElement('svg');
+  svg.classList.add('cpu-projection-overlay');
+  svg.setAttribute('viewBox', `0 0 ${state.width} ${state.height}`);
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.style.left = `${contentRect.left - overlayRect.left}px`;
+  svg.style.top = `${contentRect.top - overlayRect.top}px`;
+  svg.style.width = `${contentRect.width}px`;
+  svg.style.height = `${contentRect.height}px`;
+
+  const stats: CpuProjectionStats = {
+    vertices: 0,
+    edges: 0,
+    clippedVertices: 0,
+  };
+  const vertexGroup = createSvgElement('g');
+  const edgeGroup = createSvgElement('g');
+  edgeGroup.classList.add('cpu-projection-edges');
+  vertexGroup.classList.add('cpu-projection-vertices');
+  svg.append(edgeGroup, vertexGroup);
+
+  scene.updateMatrixWorld(true);
+  scene.traverse((object) => {
+    if (!isTargetRenderMesh(object)) {
+      return;
+    }
+    const geometry = object.geometry as THREE.BufferGeometry | undefined;
+    const position = geometry?.attributes.position;
+    if (!geometry || !position) {
+      return;
+    }
+
+    const projections: {
+      u: number;
+      v: number;
+      projectable: boolean;
+      insideImage: boolean;
+    }[] = [];
+    const worldPoint = new THREE.Vector3();
+
+    for (let index = 0; index < position.count; index += 1) {
+      worldPoint.fromBufferAttribute(position, index);
+      worldPoint.applyMatrix4(object.matrixWorld);
+      const projected = projectWorldToPixel(
+        [worldPoint.x, worldPoint.y, worldPoint.z],
+        snapshot.K,
+        snapshot.extrinsic.R,
+        snapshot.extrinsic.t,
+      );
+      const z = projected.cameraCoordinate[2];
+      const projectable = !projected.behindCamera && z >= state.near && z <= state.far;
+      const [u, v] = projected.pixel;
+      const insideImage = projectable && u >= 0 && u <= state.width && v >= 0 && v <= state.height;
+      projections.push({ u, v, projectable, insideImage });
+
+      if (insideImage) {
+        stats.vertices += 1;
+      } else {
+        stats.clippedVertices += 1;
+      }
+    }
+
+    for (const [a, b] of collectTriangleEdges(geometry)) {
+      const start = projections[a];
+      const end = projections[b];
+      if (!start?.projectable || !end?.projectable) {
+        continue;
+      }
+      const line = createSvgElement('line');
+      line.classList.add('cpu-projection-edge');
+      line.setAttribute('x1', String(start.u));
+      line.setAttribute('y1', String(start.v));
+      line.setAttribute('x2', String(end.u));
+      line.setAttribute('y2', String(end.v));
+      edgeGroup.append(line);
+      stats.edges += 1;
+    }
+
+    if (state.showVertices) {
+      for (const projection of projections) {
+        if (!projection.insideImage) {
+          continue;
+        }
+        const circle = createSvgElement('circle');
+        circle.classList.add('cpu-projection-vertex');
+        circle.setAttribute('cx', String(projection.u));
+        circle.setAttribute('cy', String(projection.v));
+        circle.setAttribute('r', '3.25');
+        vertexGroup.append(circle);
+      }
+    }
+  });
+
+  return { element: svg, stats };
 }
 
 export const renderLab: LabDefinition = {
@@ -604,6 +783,7 @@ export const renderLab: LabDefinition = {
     let disposed = false;
     let lastImageViewport: ViewportRect | undefined;
     let pixelSample: PixelSample | undefined;
+    let cpuProjectionStats: CpuProjectionStats = { vertices: 0, edges: 0, clippedVertices: 0 };
 
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -645,7 +825,7 @@ export const renderLab: LabDefinition = {
     const renderModePanel = createRenderModePanel(state, setRenderMode);
     const scenePanel = createScenePanel(state, setWireframe, setVertices);
     const cameraPanel = createCameraPanel(state, handleCameraChange);
-    const pipelinePanel = createPipelinePanel(state);
+    const pipelinePanel = createPipelinePanel(state, () => cpuProjectionStats);
     const pixelInspectorPanel = createPixelInspectorPanel(() => pixelSample);
     panels.push(renderModePanel, scenePanel, cameraPanel, pipelinePanel, pixelInspectorPanel);
     controlMount.append(...panels.map((panel) => panel.element));
@@ -663,6 +843,7 @@ export const renderLab: LabDefinition = {
 
     function setRenderMode(mode: RenderMode): void {
       state.mode = mode;
+      cpuProjectionStats = { vertices: 0, edges: 0, clippedVertices: 0 };
       refreshPanels();
     }
 
@@ -835,6 +1016,20 @@ export const renderLab: LabDefinition = {
       const contentRect = toCssContentRect(contentViewport);
       const overlayRect = imageOverlay.getBoundingClientRect();
       imageOverlay.replaceChildren();
+
+      if (state.mode === 'cpuProjection') {
+        const overlay = createCpuProjectionOverlay({
+          scene,
+          state,
+          snapshot,
+          contentRect,
+          overlayRect,
+        });
+        cpuProjectionStats = overlay.stats;
+        imageOverlay.append(overlay.element);
+        pipelinePanel.refresh();
+        return;
+      }
 
       if (!modeImplemented(state.mode)) {
         const message = document.createElement('div');

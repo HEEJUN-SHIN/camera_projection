@@ -724,6 +724,29 @@ button:hover {
   backdrop-filter: blur(10px);
 }
 
+.cpu-projection-overlay {
+  position: absolute;
+  z-index: 5;
+  overflow: hidden;
+}
+
+.cpu-projection-edge {
+  stroke: #22d3ee;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.86;
+  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.7));
+}
+
+.cpu-projection-vertex {
+  fill: #facc15;
+  stroke: #111827;
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.95;
+}
+
 .projected-marker,
 .principal-point {
   position: absolute;
