@@ -52,6 +52,13 @@ Render Lab의 render mode는 실제 렌더링 백엔드를 기준으로 나뉩�
 
 이 구조에서 WebGL과 직접 비교하는 최종 CPU 이미지는 `Final Color Buffer`입니다.
 
+CPU Raster에서는 선택적으로 pixel grid와 pixel center overlay를 켤 수 있습니다.
+
+- `Pixel grid`: logical image pixel 경계선을 실제 1픽셀 단위로 표시
+- `Pixel centers`: rasterizer가 검사하는 `(x + 0.5, y + 0.5)` sample point를 표시
+
+고해상도에서는 화면이 지나치게 무거워지지 않도록 center dot만 일정 간격으로 샘플링합니다.
+
 현재 v1 구현은 다음을 처리합니다.
 
 - material color 기반 flat color
@@ -61,6 +68,7 @@ Render Lab의 render mode는 실제 렌더링 백엔드를 기준으로 나뉩�
 - camera z 기반 z-buffer
 - depth buffer grayscale visualization
 - barycentric weight RGB visualization
+- actual pixel grid and sampled pixel-center overlays
 
 아직 처리하지 않는 항목은 lighting, texture, clipping, transparency, MSAA입니다.
 

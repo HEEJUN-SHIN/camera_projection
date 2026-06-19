@@ -389,11 +389,13 @@ function markCalibrationDirty(): void {
   calibrationDirty = true;
 }
 
-function clampDepthPlanes(): void {
+function clampState(): void {
   state.width = Math.max(1, Math.round(state.width));
   state.height = Math.max(1, Math.round(state.height));
   state.fx = Math.max(1, state.fx);
   state.fy = Math.max(1, state.fy);
+  state.cx = Math.min(state.width, Math.max(0, state.cx));
+  state.cy = Math.min(state.height, Math.max(0, state.cy));
   state.sensorWidthMm = Math.max(0.1, state.sensorWidthMm);
   state.sensorHeightMm = Math.max(0.1, state.sensorHeightMm);
   state.near = Math.max(0.001, state.near);
@@ -439,22 +441,28 @@ function handleIntrinsicChange(key: IntrinsicPanelKey, value: number): void {
     state = { ...state, fy: focalLengthFromFov(state.height, value) };
   } else if (key === 'width') {
     const focalLengthMm = averagePhysicalFocalLengthMm(state);
+    const nextWidth = Math.max(1, Math.round(value));
+    const widthRatio = nextWidth / state.width;
     state = {
       ...state,
-      width: value,
-      fx: focalPixelsFromPhysical(focalLengthMm, state.sensorWidthMm, value),
+      width: nextWidth,
+      cx: state.cx * widthRatio,
+      fx: focalPixelsFromPhysical(focalLengthMm, state.sensorWidthMm, nextWidth),
     };
   } else if (key === 'height') {
     const focalLengthMm = averagePhysicalFocalLengthMm(state);
+    const nextHeight = Math.max(1, Math.round(value));
+    const heightRatio = nextHeight / state.height;
     state = {
       ...state,
-      height: value,
-      fy: focalPixelsFromPhysical(focalLengthMm, state.sensorHeightMm, value),
+      height: nextHeight,
+      cy: state.cy * heightRatio,
+      fy: focalPixelsFromPhysical(focalLengthMm, state.sensorHeightMm, nextHeight),
     };
   } else {
     state = { ...state, [key]: value };
   }
-  clampDepthPlanes();
+  clampState();
   refreshPanels();
   markCalibrationDirty();
 }
@@ -485,14 +493,14 @@ function handlePhysicalCameraChange(key: PhysicalCameraPanelKey, value: number):
     };
   }
 
-  clampDepthPlanes();
+  clampState();
   refreshPanels();
   markCalibrationDirty();
 }
 
 function handleRenderingChange(key: RenderingPanelKey, value: number): void {
   state = { ...state, [key]: value };
-  clampDepthPlanes();
+  clampState();
   refreshPanels();
   markCalibrationDirty();
 }
