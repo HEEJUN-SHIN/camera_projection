@@ -37,24 +37,34 @@ Render Lab은 같은 split view 구성을 사용하지만 목적이 다릅니다
 - Camera Image View: 선택한 render mode의 결과 확인
 - Render Lab Controls: render mode, scene display option, camera, pipeline, pixel inspector 확인
 
-현재 Render Lab에서 실제 픽셀을 그리는 모드는 `WebGL Reference`입니다.
+Render Lab의 render mode는 실제 렌더링 백엔드를 기준으로 나뉩니다.
 
-`CPU Projection`은 CPU에서 mesh vertex를 직접 `Pw -> Pc -> u, v`로 투영한 뒤, Camera Image View 위에 projected edge와 vertex overlay를 그립니다.
+- `WebGL Reference`: calibrated WebGL camera가 만든 기준 이미지
+- `CPU Raster`: 같은 scene을 CPU에서 직접 projection/raster/depth/color buffer로 그린 이미지
 
-이 단계는 아직 triangle 내부를 칠하지 않습니다.
+`CPU Raster`를 선택하면 별도의 pipeline visualization으로 내부 단계를 확인합니다. CPU structure 단계는 WebGL 결과 위에 겹쳐 그리지 않고 독립된 CPU 시각화 화면으로 표시합니다.
 
-`CPU Raster`는 CPU에서 triangle 내부를 직접 채웁니다.
+- `Vertex Projection`: mesh vertex를 직접 `Pw -> Pc -> u, v`로 투영한 뒤 vertex 위치만 표시
+- `Triangle Assembly`: projected vertex를 triangle wireframe으로 연결
+- `Coverage / Barycentric`: triangle 내부 픽셀의 barycentric weight를 RGB로 시각화
+- `Depth Buffer`: z-buffer에 남은 visible depth를 grayscale로 시각화
+- `Final Color Buffer`: CPU에서 triangle 내부를 material color로 직접 채운 최종 결과
 
-현재 v1 구현은 다음만 처리합니다.
+이 구조에서 WebGL과 직접 비교하는 최종 CPU 이미지는 `Final Color Buffer`입니다.
+
+현재 v1 구현은 다음을 처리합니다.
 
 - material color 기반 flat color
 - triangle bounding box scan
+- projected triangle assembly visualization
 - barycentric inside test
 - camera z 기반 z-buffer
+- depth buffer grayscale visualization
+- barycentric weight RGB visualization
 
 아직 처리하지 않는 항목은 lighting, texture, clipping, transparency, MSAA입니다.
 
-`Depth Buffer`, `Barycentric`은 앞으로 직접 구현할 CPU rendering pipeline을 위한 자리입니다.
+`Vertex Projection`, `Triangle Assembly`, `Depth Buffer`, `Barycentric`은 독립 렌더러가 아니라 같은 CPU raster pipeline의 중간 계산을 교육용으로 드러내는 단계입니다.
 
 ## 렌더링 파이프라인
 

@@ -65,7 +65,7 @@ The parameter editor is below the views and is split into focused panels:
 - `Point Inspector`: user-defined world points and their projection values
 - `Matrix Inspector`: computed `K`, `R`, `t`, `[R | t]`, and WebGL matrices
 
-The `Render Lab` keeps the same split view layout, but its Camera Image View includes a render-mode selector. `WebGL Reference`, `CPU Projection`, and a first CPU rasterizer are active. Depth and barycentric modes are reserved as next steps.
+The `Render Lab` keeps the same split view layout, but its Camera Image View includes a render-mode selector for `WebGL Reference` and `CPU Raster`. When `CPU Raster` is selected, a separate pipeline visualization selector exposes vertex projection, triangle assembly, barycentric coverage, the depth buffer, and the final color buffer.
 
 Observer helpers can be toggled individually:
 

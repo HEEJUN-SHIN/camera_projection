@@ -11,7 +11,10 @@ import { createOrResizeRenderTarget } from '../../three/renderTargets';
 import { formatNumber } from '../../ui/format';
 import type { LabDefinition } from '../types';
 
-type RenderMode = 'webgl' | 'cpuProjection' | 'cpuRaster' | 'depth' | 'barycentric';
+type RenderMode = 'webgl' | 'cpuRaster';
+type CpuRasterBufferVisualization = 'color' | 'depth' | 'barycentric';
+type CpuRasterStructureVisualization = 'projection' | 'triangles';
+type CpuRasterVisualization = CpuRasterStructureVisualization | CpuRasterBufferVisualization;
 
 interface EulerDegrees {
   yawDeg: number;
@@ -21,6 +24,7 @@ interface EulerDegrees {
 
 interface RenderState {
   mode: RenderMode;
+  rasterVisualization: CpuRasterVisualization;
   width: number;
   height: number;
   fx: number;
@@ -53,6 +57,8 @@ interface PixelSample {
   x: number;
   y: number;
   rgba: [number, number, number, number];
+  depth?: number;
+  barycentric?: [number, number, number];
 }
 
 interface CpuProjectionStats {
@@ -61,11 +67,15 @@ interface CpuProjectionStats {
   clippedVertices: number;
   triangles: number;
   pixels: number;
+  minDepth?: number;
+  maxDepth?: number;
 }
 
 interface CpuRasterResult {
   canvas: HTMLCanvasElement;
   imageData: ImageData;
+  depthBuffer: Float64Array;
+  barycentricBuffer: Float32Array;
   stats: CpuProjectionStats;
 }
 
@@ -98,12 +108,17 @@ interface FieldDefinition {
   max: number;
 }
 
-const renderModes: { value: RenderMode; label: string; implemented: boolean }[] = [
-  { value: 'webgl', label: 'WebGL Reference', implemented: true },
-  { value: 'cpuProjection', label: 'CPU Projection', implemented: true },
-  { value: 'cpuRaster', label: 'CPU Raster', implemented: true },
-  { value: 'depth', label: 'Depth Buffer', implemented: false },
-  { value: 'barycentric', label: 'Barycentric', implemented: false },
+const renderModes: { value: RenderMode; label: string }[] = [
+  { value: 'webgl', label: 'WebGL Reference' },
+  { value: 'cpuRaster', label: 'CPU Raster' },
+];
+
+const cpuRasterVisualizations: { value: CpuRasterVisualization; label: string }[] = [
+  { value: 'projection', label: '1. Vertex Projection' },
+  { value: 'triangles', label: '2. Triangle Assembly' },
+  { value: 'barycentric', label: '3. Coverage / Barycentric' },
+  { value: 'depth', label: '4. Depth Buffer' },
+  { value: 'color', label: '5. Final Color Buffer' },
 ];
 
 const TARGET_RENDER_LAYER = 0;
@@ -144,6 +159,7 @@ function makeDefaultState(): RenderState {
   const eulerDeg = { yawDeg: 180, pitchDeg: 0, rollDeg: 180 };
   return {
     mode: 'webgl',
+    rasterVisualization: 'projection',
     width: 1280,
     height: 720,
     fx: 900,
@@ -216,8 +232,20 @@ function modeLabel(mode: RenderMode): string {
   return renderModes.find((entry) => entry.value === mode)?.label ?? mode;
 }
 
-function modeImplemented(mode: RenderMode): boolean {
-  return renderModes.find((entry) => entry.value === mode)?.implemented ?? false;
+function cpuRasterVisualizationLabel(visualization: CpuRasterVisualization): string {
+  return cpuRasterVisualizations.find((entry) => entry.value === visualization)?.label ?? visualization;
+}
+
+function visualizationUsesCpuRasterBuffer(
+  visualization: CpuRasterVisualization,
+): visualization is CpuRasterBufferVisualization {
+  return visualization !== 'projection' && visualization !== 'triangles';
+}
+
+function visualizationUsesCpuStructureOverlay(
+  visualization: CpuRasterVisualization,
+): visualization is CpuRasterStructureVisualization {
+  return visualization === 'projection' || visualization === 'triangles';
 }
 
 function cameraValue(state: RenderState, key: CameraFieldKey): number {
@@ -259,7 +287,7 @@ function createRenderModeSelect(value: RenderMode, onChange: (mode: RenderMode) 
   for (const mode of renderModes) {
     const option = document.createElement('option');
     option.value = mode.value;
-    option.textContent = mode.implemented ? mode.label : `${mode.label} (planned)`;
+    option.textContent = mode.label;
     select.append(option);
   }
   select.value = value;
@@ -267,26 +295,58 @@ function createRenderModeSelect(value: RenderMode, onChange: (mode: RenderMode) 
   return select;
 }
 
-function createRenderModePanel(state: RenderState, onModeChange: (mode: RenderMode) => void): Panel {
+function createCpuRasterVisualizationSelect(
+  value: CpuRasterVisualization,
+  onChange: (visualization: CpuRasterVisualization) => void,
+): HTMLSelectElement {
+  const select = document.createElement('select');
+  select.className = 'render-mode-select';
+  for (const visualization of cpuRasterVisualizations) {
+    const option = document.createElement('option');
+    option.value = visualization.value;
+    option.textContent = visualization.label;
+    select.append(option);
+  }
+  select.value = value;
+  select.addEventListener('change', () => onChange(select.value as CpuRasterVisualization));
+  return select;
+}
+
+function createRenderModePanel(
+  state: RenderState,
+  onModeChange: (mode: RenderMode) => void,
+  onVisualizationChange: (visualization: CpuRasterVisualization) => void,
+): Panel {
   const section = document.createElement('section');
   section.className = 'control-section';
   section.innerHTML = `
     <h2>Render Mode</h2>
-    <p class="panel-note">Choose what the Camera Image View should visualize. CPU Projection overlays geometry; CPU Raster fills triangles into a software color buffer.</p>
+    <p class="panel-note">Choose the renderer first. CPU Raster can then expose each internal pipeline step.</p>
   `;
-  const label = document.createElement('label');
-  label.className = 'field single-control-field';
-  const labelText = document.createElement('span');
-  labelText.className = 'field-label';
-  labelText.textContent = 'Mode';
-  const select = createRenderModeSelect(state.mode, onModeChange);
-  label.append(labelText, select);
-  section.append(label);
+  const modeLabelElement = document.createElement('label');
+  modeLabelElement.className = 'field single-control-field';
+  const modeLabelText = document.createElement('span');
+  modeLabelText.className = 'field-label';
+  modeLabelText.textContent = 'Mode';
+  const modeSelect = createRenderModeSelect(state.mode, onModeChange);
+  modeLabelElement.append(modeLabelText, modeSelect);
+
+  const visualizationLabelElement = document.createElement('label');
+  visualizationLabelElement.className = 'field single-control-field';
+  const visualizationLabelText = document.createElement('span');
+  visualizationLabelText.className = 'field-label';
+  visualizationLabelText.textContent = 'CPU Step';
+  const visualizationSelect = createCpuRasterVisualizationSelect(state.rasterVisualization, onVisualizationChange);
+  visualizationLabelElement.append(visualizationLabelText, visualizationSelect);
+
+  section.append(modeLabelElement, visualizationLabelElement);
 
   return {
     element: section,
     refresh() {
-      select.value = state.mode;
+      modeSelect.value = state.mode;
+      visualizationSelect.value = state.rasterVisualization;
+      visualizationLabelElement.style.display = state.mode === 'cpuRaster' ? '' : 'none';
     },
   };
 }
@@ -415,23 +475,36 @@ function createPipelinePanel(
   const section = document.createElement('section');
   section.className = 'control-section';
   const modeValue = document.createElement('strong');
+  const visualizationValue = document.createElement('strong');
   const implementationValue = document.createElement('strong');
   const targetValue = document.createElement('strong');
   const cpuVerticesValue = document.createElement('strong');
   const cpuEdgesValue = document.createElement('strong');
   const cpuTrianglesValue = document.createElement('strong');
   const shadedPixelsValue = document.createElement('strong');
+  const depthRangeValue = document.createElement('strong');
   const noteValue = document.createElement('p');
   noteValue.className = 'panel-note';
+  const modeRow = makeKvRow('Mode', modeValue);
+  const visualizationRow = makeKvRow('Visualization', visualizationValue);
+  const statusRow = makeKvRow('Status', implementationValue);
+  const targetRow = makeKvRow('Target', targetValue);
+  const cpuVerticesRow = makeKvRow('CPU vertices', cpuVerticesValue);
+  const cpuEdgesRow = makeKvRow('CPU edges', cpuEdgesValue);
+  const cpuTrianglesRow = makeKvRow('CPU triangles', cpuTrianglesValue);
+  const shadedPixelsRow = makeKvRow('Shaded pixels', shadedPixelsValue);
+  const depthRangeRow = makeKvRow('Depth range', depthRangeValue);
   section.innerHTML = '<h2>Raster Pipeline</h2>';
   section.append(
-    makeKvRow('Mode', modeValue),
-    makeKvRow('Status', implementationValue),
-    makeKvRow('Target', targetValue),
-    makeKvRow('CPU vertices', cpuVerticesValue),
-    makeKvRow('CPU edges', cpuEdgesValue),
-    makeKvRow('CPU triangles', cpuTrianglesValue),
-    makeKvRow('Shaded pixels', shadedPixelsValue),
+    modeRow,
+    visualizationRow,
+    statusRow,
+    targetRow,
+    cpuVerticesRow,
+    cpuEdgesRow,
+    cpuTrianglesRow,
+    shadedPixelsRow,
+    depthRangeRow,
     noteValue,
   );
 
@@ -439,24 +512,49 @@ function createPipelinePanel(
     element: section,
     refresh() {
       modeValue.textContent = modeLabel(state.mode);
-      implementationValue.textContent = modeImplemented(state.mode) ? 'Active' : 'Planned';
+      implementationValue.textContent = 'Active';
+      visualizationValue.textContent = state.mode === 'cpuRaster'
+        ? cpuRasterVisualizationLabel(state.rasterVisualization)
+        : '-';
       targetValue.textContent = `${state.width} x ${state.height}`;
       const stats = statsRef();
-      const showCpuStats = state.mode === 'cpuProjection' || state.mode === 'cpuRaster';
+      const showCpuRaster = state.mode === 'cpuRaster';
+      const showStructureStats =
+        state.mode === 'cpuRaster' && visualizationUsesCpuStructureOverlay(state.rasterVisualization);
+      const showRasterStats =
+        state.mode === 'cpuRaster' && visualizationUsesCpuRasterBuffer(state.rasterVisualization);
+      const showCpuStats = showStructureStats || showRasterStats;
+      visualizationRow.style.display = showCpuRaster ? '' : 'none';
+      cpuVerticesRow.style.display = showCpuStats ? '' : 'none';
+      cpuEdgesRow.style.display =
+        state.mode === 'cpuRaster' && state.rasterVisualization === 'triangles' ? '' : 'none';
+      cpuTrianglesRow.style.display =
+        state.mode === 'cpuRaster' && state.rasterVisualization !== 'projection' ? '' : 'none';
+      shadedPixelsRow.style.display = showRasterStats ? '' : 'none';
+      depthRangeRow.style.display = showRasterStats ? '' : 'none';
       cpuVerticesValue.textContent = showCpuStats
         ? `${stats.vertices} visible, ${stats.clippedVertices} clipped`
         : '-';
-      cpuEdgesValue.textContent = state.mode === 'cpuProjection' ? String(stats.edges) : '-';
-      cpuTrianglesValue.textContent = state.mode === 'cpuRaster' ? String(stats.triangles) : '-';
-      shadedPixelsValue.textContent = state.mode === 'cpuRaster' ? String(stats.pixels) : '-';
+      cpuEdgesValue.textContent = state.rasterVisualization === 'triangles' ? String(stats.edges) : '-';
+      cpuTrianglesValue.textContent = state.rasterVisualization !== 'projection' ? String(stats.triangles) : '-';
+      shadedPixelsValue.textContent = showRasterStats ? String(stats.pixels) : '-';
+      depthRangeValue.textContent = showRasterStats && stats.minDepth !== undefined && stats.maxDepth !== undefined
+        ? `${formatNumber(stats.minDepth, 3)} .. ${formatNumber(stats.maxDepth, 3)}`
+        : '-';
       if (state.mode === 'webgl') {
         noteValue.textContent = 'The scene is rendered through the calibrated WebGL projection matrix.';
-      } else if (state.mode === 'cpuProjection') {
-        noteValue.textContent = 'CPU projection transforms mesh vertices with OpenCV R, t, and K, then draws projected edges over the WebGL reference.';
-      } else if (state.mode === 'cpuRaster') {
-        noteValue.textContent = 'CPU rasterization fills projected triangles into a color buffer and resolves visibility with a z-buffer.';
+      } else if (state.rasterVisualization === 'projection') {
+        noteValue.textContent = 'Vertex Projection transforms mesh vertices with OpenCV R, t, and K before any triangle fill happens.';
+      } else if (state.rasterVisualization === 'triangles') {
+        noteValue.textContent = 'Triangle Assembly connects projected vertices into mesh triangles before any pixel coverage test happens.';
+      } else if (state.rasterVisualization === 'color') {
+        noteValue.textContent = 'Final Color Buffer fills projected triangles and resolves visibility with the CPU z-buffer.';
+      } else if (state.rasterVisualization === 'depth') {
+        noteValue.textContent = 'Depth Buffer maps each visible pixel depth to grayscale after the CPU z-buffer resolves front-most surfaces.';
+      } else if (state.rasterVisualization === 'barycentric') {
+        noteValue.textContent = 'Barycentric shows the three screen-space triangle weights used by coverage and interpolation.';
       } else {
-        noteValue.textContent = 'This mode is intentionally a placeholder until we implement the CPU pipeline step by step.';
+        noteValue.textContent = '';
       }
     },
   };
@@ -468,11 +566,15 @@ function createPixelInspectorPanel(sampleRef: () => PixelSample | undefined): Pa
   const pixelValue = document.createElement('strong');
   const colorValue = document.createElement('strong');
   const alphaValue = document.createElement('strong');
+  const depthValue = document.createElement('strong');
+  const barycentricValue = document.createElement('strong');
   section.innerHTML = '<h2>Pixel Inspector</h2>';
   section.append(
     makeKvRow('Pixel', pixelValue),
     makeKvRow('RGBA', colorValue),
     makeKvRow('Alpha', alphaValue),
+    makeKvRow('Depth', depthValue),
+    makeKvRow('Barycentric', barycentricValue),
     makeParagraph('Move over Camera Image View to sample the rendered target.'),
   );
 
@@ -484,11 +586,17 @@ function createPixelInspectorPanel(sampleRef: () => PixelSample | undefined): Pa
         pixelValue.textContent = '-';
         colorValue.textContent = '-';
         alphaValue.textContent = '-';
+        depthValue.textContent = '-';
+        barycentricValue.textContent = '-';
         return;
       }
       pixelValue.textContent = `${sample.x}, ${sample.y}`;
       colorValue.textContent = `${sample.rgba[0]}, ${sample.rgba[1]}, ${sample.rgba[2]}, ${sample.rgba[3]}`;
       alphaValue.textContent = formatNumber(sample.rgba[3] / 255, 3);
+      depthValue.textContent = sample.depth === undefined ? '-' : formatNumber(sample.depth, 4);
+      barycentricValue.textContent = sample.barycentric === undefined
+        ? '-'
+        : sample.barycentric.map((value) => formatNumber(value, 3)).join(', ');
     },
   };
 }
@@ -683,12 +791,14 @@ function createCpuProjectionOverlay({
   scene,
   state,
   snapshot,
+  visualization,
   contentRect,
   overlayRect,
 }: {
   scene: THREE.Scene;
   state: RenderState;
   snapshot: RenderSnapshot;
+  visualization: CpuRasterStructureVisualization;
   contentRect: DOMRectReadOnly;
   overlayRect: DOMRectReadOnly;
 }): { element: SVGSVGElement; stats: CpuProjectionStats } {
@@ -708,11 +818,20 @@ function createCpuProjectionOverlay({
     triangles: 0,
     pixels: 0,
   };
+  const background = createSvgElement('rect');
+  background.classList.add('cpu-structure-background');
+  background.setAttribute('x', '0');
+  background.setAttribute('y', '0');
+  background.setAttribute('width', String(state.width));
+  background.setAttribute('height', String(state.height));
+
   const vertexGroup = createSvgElement('g');
   const edgeGroup = createSvgElement('g');
+  const triangleGroup = createSvgElement('g');
   edgeGroup.classList.add('cpu-projection-edges');
+  triangleGroup.classList.add('cpu-triangle-assembly');
   vertexGroup.classList.add('cpu-projection-vertices');
-  svg.append(edgeGroup, vertexGroup);
+  svg.append(background, triangleGroup, edgeGroup, vertexGroup);
 
   scene.updateMatrixWorld(true);
   scene.traverse((object) => {
@@ -755,34 +874,52 @@ function createCpuProjectionOverlay({
       }
     }
 
-    for (const [a, b] of collectTriangleEdges(geometry)) {
-      const start = projections[a];
-      const end = projections[b];
-      if (!start?.projectable || !end?.projectable) {
-        continue;
-      }
-      const line = createSvgElement('line');
-      line.classList.add('cpu-projection-edge');
-      line.setAttribute('x1', String(start.u));
-      line.setAttribute('y1', String(start.v));
-      line.setAttribute('x2', String(end.u));
-      line.setAttribute('y2', String(end.v));
-      edgeGroup.append(line);
-      stats.edges += 1;
-    }
-
-    if (state.showVertices) {
-      for (const projection of projections) {
-        if (!projection.insideImage) {
+    if (visualization === 'triangles') {
+      for (const [ia, ib, ic] of collectTriangleIndices(geometry)) {
+        const a = projections[ia];
+        const b = projections[ib];
+        const c = projections[ic];
+        if (!a?.projectable || !b?.projectable || !c?.projectable) {
           continue;
         }
-        const circle = createSvgElement('circle');
-        circle.classList.add('cpu-projection-vertex');
-        circle.setAttribute('cx', String(projection.u));
-        circle.setAttribute('cy', String(projection.v));
-        circle.setAttribute('r', '3.25');
-        vertexGroup.append(circle);
+        const area = edgeFunction(a.u, a.v, b.u, b.v, c.u, c.v);
+        if (Math.abs(area) < 1e-7) {
+          continue;
+        }
+        const polygon = createSvgElement('polygon');
+        polygon.classList.add('cpu-triangle-outline');
+        polygon.setAttribute('points', `${a.u},${a.v} ${b.u},${b.v} ${c.u},${c.v}`);
+        triangleGroup.append(polygon);
+        stats.triangles += 1;
       }
+
+      for (const [a, b] of collectTriangleEdges(geometry)) {
+        const start = projections[a];
+        const end = projections[b];
+        if (!start?.projectable || !end?.projectable) {
+          continue;
+        }
+        const line = createSvgElement('line');
+        line.classList.add('cpu-projection-edge');
+        line.setAttribute('x1', String(start.u));
+        line.setAttribute('y1', String(start.v));
+        line.setAttribute('x2', String(end.u));
+        line.setAttribute('y2', String(end.v));
+        edgeGroup.append(line);
+        stats.edges += 1;
+      }
+    }
+
+    for (const projection of projections) {
+      if (!projection.insideImage) {
+        continue;
+      }
+      const circle = createSvgElement('circle');
+      circle.classList.add('cpu-projection-vertex');
+      circle.setAttribute('cx', String(projection.u));
+      circle.setAttribute('cy', String(projection.v));
+      circle.setAttribute('r', visualization === 'projection' ? '3.4' : '2.2');
+      vertexGroup.append(circle);
     }
   });
 
@@ -829,6 +966,7 @@ function createCpuRasterResult(
   scene: THREE.Scene,
   state: RenderState,
   snapshot: RenderSnapshot,
+  visualization: CpuRasterBufferVisualization,
 ): CpuRasterResult {
   const canvas = document.createElement('canvas');
   canvas.className = 'cpu-raster-canvas';
@@ -839,10 +977,12 @@ function createCpuRasterResult(
     throw new Error('Could not create CPU raster canvas context');
   }
 
-  // Color buffer + z-buffer. The CPU rasterizer writes directly into ImageData.
+  // Color, depth, and barycentric buffers. The CPU rasterizer owns every pixel.
   const imageData = context.createImageData(state.width, state.height);
   const depthBuffer = new Float64Array(state.width * state.height);
+  const barycentricBuffer = new Float32Array(state.width * state.height * 3);
   depthBuffer.fill(Number.POSITIVE_INFINITY);
+  barycentricBuffer.fill(Number.NaN);
 
   // Match the WebGL scene background so unfilled pixels do not look transparent.
   for (let offset = 0; offset < imageData.data.length; offset += 4) {
@@ -973,10 +1113,20 @@ function createCpuRasterResult(
 
           // Flat color for v1: one material color per triangle, no lighting yet.
           depthBuffer[pixelIndex] = z;
+          const barycentricOffset = pixelIndex * 3;
+          barycentricBuffer[barycentricOffset] = w0;
+          barycentricBuffer[barycentricOffset + 1] = w1;
+          barycentricBuffer[barycentricOffset + 2] = w2;
           const offset = pixelIndex * 4;
-          imageData.data[offset] = rgb[0];
-          imageData.data[offset + 1] = rgb[1];
-          imageData.data[offset + 2] = rgb[2];
+          if (visualization === 'barycentric') {
+            imageData.data[offset] = Math.round(w0 * 255);
+            imageData.data[offset + 1] = Math.round(w1 * 255);
+            imageData.data[offset + 2] = Math.round(w2 * 255);
+          } else if (visualization === 'color') {
+            imageData.data[offset] = rgb[0];
+            imageData.data[offset + 1] = rgb[1];
+            imageData.data[offset + 2] = rgb[2];
+          }
           imageData.data[offset + 3] = 255;
           stats.pixels += 1;
         }
@@ -984,8 +1134,41 @@ function createCpuRasterResult(
     }
   });
 
+  let minDepth = Number.POSITIVE_INFINITY;
+  let maxDepth = Number.NEGATIVE_INFINITY;
+  for (let pixelIndex = 0; pixelIndex < depthBuffer.length; pixelIndex += 1) {
+    const depth = depthBuffer[pixelIndex];
+    if (!Number.isFinite(depth)) {
+      continue;
+    }
+    minDepth = Math.min(minDepth, depth);
+    maxDepth = Math.max(maxDepth, depth);
+  }
+
+  if (Number.isFinite(minDepth) && Number.isFinite(maxDepth)) {
+    stats.minDepth = minDepth;
+    stats.maxDepth = maxDepth;
+  }
+
+  if (visualization === 'depth' && stats.minDepth !== undefined && stats.maxDepth !== undefined) {
+    const depthRange = Math.max(1e-9, stats.maxDepth - stats.minDepth);
+    for (let pixelIndex = 0; pixelIndex < depthBuffer.length; pixelIndex += 1) {
+      const depth = depthBuffer[pixelIndex];
+      if (!Number.isFinite(depth)) {
+        continue;
+      }
+      const normalizedDepth = (depth - stats.minDepth) / depthRange;
+      const shade = Math.round((1 - normalizedDepth) * 255);
+      const offset = pixelIndex * 4;
+      imageData.data[offset] = shade;
+      imageData.data[offset + 1] = shade;
+      imageData.data[offset + 2] = shade;
+      imageData.data[offset + 3] = 255;
+    }
+  }
+
   context.putImageData(imageData, 0, 0);
-  return { canvas, imageData, stats };
+  return { canvas, imageData, depthBuffer, barycentricBuffer, stats };
 }
 
 export const renderLab: LabDefinition = {
@@ -1067,9 +1250,16 @@ export const renderLab: LabDefinition = {
 
     const panels: Panel[] = [];
     const toolbarModeSelect = createRenderModeSelect(state.mode, setRenderMode);
-    toolbar.append(toolbarModeSelect);
+    const toolbarVisualizationSelect = createCpuRasterVisualizationSelect(
+      state.rasterVisualization,
+      setRasterVisualization,
+    );
+    const toolbarVisualizationControl = document.createElement('div');
+    toolbarVisualizationControl.className = 'render-toolbar-step';
+    toolbarVisualizationControl.append(toolbarVisualizationSelect);
+    toolbar.append(toolbarModeSelect, toolbarVisualizationControl);
 
-    const renderModePanel = createRenderModePanel(state, setRenderMode);
+    const renderModePanel = createRenderModePanel(state, setRenderMode, setRasterVisualization);
     const scenePanel = createScenePanel(state, setWireframe, setVertices);
     const cameraPanel = createCameraPanel(state, handleCameraChange);
     const pipelinePanel = createPipelinePanel(state, () => cpuPipelineStats);
@@ -1079,19 +1269,14 @@ export const renderLab: LabDefinition = {
 
     function refreshPanels(): void {
       toolbarModeSelect.value = state.mode;
+      toolbarVisualizationSelect.value = state.rasterVisualization;
+      toolbarVisualizationControl.style.display = state.mode === 'cpuRaster' ? '' : 'none';
       for (const panel of panels) {
         panel.refresh();
       }
     }
 
-    function markCalibrationDirty(): void {
-      calibrationDirty = true;
-      cpuRasterDirty = true;
-    }
-
-    function setRenderMode(mode: RenderMode): void {
-      state.mode = mode;
-      cpuRasterDirty = true;
+    function resetCpuPipelineStats(): void {
       cpuPipelineStats = {
         vertices: 0,
         edges: 0,
@@ -1099,6 +1284,27 @@ export const renderLab: LabDefinition = {
         triangles: 0,
         pixels: 0,
       };
+    }
+
+    function markCalibrationDirty(): void {
+      calibrationDirty = true;
+      cpuRasterDirty = true;
+      cpuRasterResult = undefined;
+    }
+
+    function setRenderMode(mode: RenderMode): void {
+      state.mode = mode;
+      cpuRasterDirty = true;
+      cpuRasterResult = undefined;
+      resetCpuPipelineStats();
+      refreshPanels();
+    }
+
+    function setRasterVisualization(visualization: CpuRasterVisualization): void {
+      state.rasterVisualization = visualization;
+      cpuRasterDirty = true;
+      cpuRasterResult = undefined;
+      resetCpuPipelineStats();
       refreshPanels();
     }
 
@@ -1272,11 +1478,15 @@ export const renderLab: LabDefinition = {
       const overlayRect = imageOverlay.getBoundingClientRect();
       imageOverlay.replaceChildren();
 
-      if (state.mode === 'cpuProjection') {
+      if (
+        state.mode === 'cpuRaster' &&
+        visualizationUsesCpuStructureOverlay(state.rasterVisualization)
+      ) {
         const overlay = createCpuProjectionOverlay({
           scene,
           state,
           snapshot,
+          visualization: state.rasterVisualization,
           contentRect,
           overlayRect,
         });
@@ -1286,9 +1496,12 @@ export const renderLab: LabDefinition = {
         return;
       }
 
-      if (state.mode === 'cpuRaster') {
+      if (
+        state.mode === 'cpuRaster' &&
+        visualizationUsesCpuRasterBuffer(state.rasterVisualization)
+      ) {
         if (cpuRasterDirty || !cpuRasterResult) {
-          cpuRasterResult = createCpuRasterResult(scene, state, snapshot);
+          cpuRasterResult = createCpuRasterResult(scene, state, snapshot, state.rasterVisualization);
           cpuPipelineStats = cpuRasterResult.stats;
           cpuRasterDirty = false;
         }
@@ -1299,15 +1512,6 @@ export const renderLab: LabDefinition = {
         imageOverlay.append(cpuRasterResult.canvas);
         pipelinePanel.refresh();
         return;
-      }
-
-      if (!modeImplemented(state.mode)) {
-        const message = document.createElement('div');
-        message.className = 'render-mode-placeholder';
-        message.style.left = `${contentRect.left - overlayRect.left + 12}px`;
-        message.style.top = `${contentRect.top - overlayRect.top + 12}px`;
-        message.textContent = `${modeLabel(state.mode)} is planned. WebGL Reference is still shown underneath.`;
-        imageOverlay.append(message);
       }
     }
 
@@ -1341,10 +1545,38 @@ export const renderLab: LabDefinition = {
         state.height - 1,
       );
 
-      if (state.mode === 'cpuRaster' && cpuRasterResult) {
-        const offset = (y * state.width + x) * 4;
+      if (
+        state.mode === 'cpuRaster' &&
+        visualizationUsesCpuStructureOverlay(state.rasterVisualization)
+      ) {
+        pixelSample = undefined;
+        pixelInspectorPanel.refresh();
+        return;
+      }
+
+      if (
+        state.mode === 'cpuRaster' &&
+        visualizationUsesCpuRasterBuffer(state.rasterVisualization) &&
+        cpuRasterResult
+      ) {
+        const pixelIndex = y * state.width + x;
+        const offset = pixelIndex * 4;
         const data = cpuRasterResult.imageData.data;
-        pixelSample = { x, y, rgba: [data[offset], data[offset + 1], data[offset + 2], data[offset + 3]] };
+        const depth = cpuRasterResult.depthBuffer[pixelIndex];
+        const barycentricOffset = pixelIndex * 3;
+        const b0 = cpuRasterResult.barycentricBuffer[barycentricOffset];
+        const b1 = cpuRasterResult.barycentricBuffer[barycentricOffset + 1];
+        const b2 = cpuRasterResult.barycentricBuffer[barycentricOffset + 2];
+        const barycentric = Number.isFinite(b0) && Number.isFinite(b1) && Number.isFinite(b2)
+          ? [b0, b1, b2] as [number, number, number]
+          : undefined;
+        pixelSample = {
+          x,
+          y,
+          rgba: [data[offset], data[offset + 1], data[offset + 2], data[offset + 3]],
+          depth: Number.isFinite(depth) ? depth : undefined,
+          barycentric,
+        };
         pixelInspectorPanel.refresh();
         return;
       }

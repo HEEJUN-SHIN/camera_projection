@@ -697,6 +697,8 @@ button:hover {
   top: 10px;
   right: 10px;
   z-index: 6;
+  display: grid;
+  gap: 6px;
   width: min(240px, calc(100% - 150px));
   pointer-events: auto;
 }
@@ -707,20 +709,6 @@ button:hover {
   background: rgba(12, 16, 24, 0.82);
   color: #f8fafc;
   font-size: 0.78rem;
-  backdrop-filter: blur(10px);
-}
-
-.render-mode-placeholder {
-  position: absolute;
-  z-index: 5;
-  max-width: min(360px, calc(100% - 24px));
-  padding: 8px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 7px;
-  background: rgba(15, 23, 42, 0.86);
-  color: #f8fafc;
-  font-size: 0.76rem;
-  line-height: 1.35;
   backdrop-filter: blur(10px);
 }
 
@@ -737,12 +725,23 @@ button:hover {
   image-rendering: auto;
 }
 
+.cpu-structure-background {
+  fill: #0b1020;
+}
+
+.cpu-triangle-outline {
+  fill: rgba(34, 211, 238, 0.06);
+  stroke: rgba(34, 211, 238, 0.36);
+  stroke-width: 0.9;
+  vector-effect: non-scaling-stroke;
+}
+
 .cpu-projection-edge {
   stroke: #22d3ee;
-  stroke-width: 1.6;
+  stroke-width: 1.1;
   stroke-linecap: round;
   vector-effect: non-scaling-stroke;
-  opacity: 0.86;
+  opacity: 0.62;
   filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.7));
 }
 
