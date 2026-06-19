@@ -730,6 +730,13 @@ button:hover {
   overflow: hidden;
 }
 
+.cpu-raster-canvas {
+  position: absolute;
+  z-index: 5;
+  display: block;
+  image-rendering: auto;
+}
+
 .cpu-projection-edge {
   stroke: #22d3ee;
   stroke-width: 1.6;

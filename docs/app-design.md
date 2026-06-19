@@ -43,7 +43,18 @@ Render Lab은 같은 split view 구성을 사용하지만 목적이 다릅니다
 
 이 단계는 아직 triangle 내부를 칠하지 않습니다.
 
-`CPU Raster`, `Depth Buffer`, `Barycentric`은 앞으로 직접 구현할 CPU rendering pipeline을 위한 자리입니다.
+`CPU Raster`는 CPU에서 triangle 내부를 직접 채웁니다.
+
+현재 v1 구현은 다음만 처리합니다.
+
+- material color 기반 flat color
+- triangle bounding box scan
+- barycentric inside test
+- camera z 기반 z-buffer
+
+아직 처리하지 않는 항목은 lighting, texture, clipping, transparency, MSAA입니다.
+
+`Depth Buffer`, `Barycentric`은 앞으로 직접 구현할 CPU rendering pipeline을 위한 자리입니다.
 
 ## 렌더링 파이프라인
 
