@@ -39,8 +39,6 @@ interface RenderState {
   eulerDeg: EulerDegrees;
   showWireframe: boolean;
   showVertices: boolean;
-  showPixelGrid: boolean;
-  showPixelCenters: boolean;
 }
 
 interface RenderSnapshot {
@@ -176,8 +174,6 @@ function makeDefaultState(): RenderState {
     eulerDeg,
     showWireframe: false,
     showVertices: false,
-    showPixelGrid: false,
-    showPixelCenters: false,
   };
 }
 
@@ -320,8 +316,6 @@ function createRenderModePanel(
   state: RenderState,
   onModeChange: (mode: RenderMode) => void,
   onVisualizationChange: (visualization: CpuRasterVisualization) => void,
-  onPixelGridChange: (value: boolean) => void,
-  onPixelCentersChange: (value: boolean) => void,
 ): Panel {
   const section = document.createElement('section');
   section.className = 'control-section';
@@ -345,34 +339,14 @@ function createRenderModePanel(
   const visualizationSelect = createCpuRasterVisualizationSelect(state.rasterVisualization, onVisualizationChange);
   visualizationLabelElement.append(visualizationLabelText, visualizationSelect);
 
-  const pixelGridLabel = document.createElement('label');
-  pixelGridLabel.className = 'checkbox-field';
-  const pixelGrid = document.createElement('input');
-  pixelGrid.type = 'checkbox';
-  pixelGrid.checked = state.showPixelGrid;
-  pixelGrid.addEventListener('change', () => onPixelGridChange(pixelGrid.checked));
-  pixelGridLabel.append(pixelGrid, 'Pixel grid');
-
-  const pixelCentersLabel = document.createElement('label');
-  pixelCentersLabel.className = 'checkbox-field';
-  const pixelCenters = document.createElement('input');
-  pixelCenters.type = 'checkbox';
-  pixelCenters.checked = state.showPixelCenters;
-  pixelCenters.addEventListener('change', () => onPixelCentersChange(pixelCenters.checked));
-  pixelCentersLabel.append(pixelCenters, 'Pixel centers');
-
-  section.append(modeLabelElement, visualizationLabelElement, pixelGridLabel, pixelCentersLabel);
+  section.append(modeLabelElement, visualizationLabelElement);
 
   return {
     element: section,
     refresh() {
       modeSelect.value = state.mode;
       visualizationSelect.value = state.rasterVisualization;
-      pixelGrid.checked = state.showPixelGrid;
-      pixelCenters.checked = state.showPixelCenters;
       visualizationLabelElement.style.display = state.mode === 'cpuRaster' ? '' : 'none';
-      pixelGridLabel.style.display = state.mode === 'cpuRaster' ? '' : 'none';
-      pixelCentersLabel.style.display = state.mode === 'cpuRaster' ? '' : 'none';
     },
   };
 }
@@ -822,83 +796,6 @@ function placeOverlayElement(
   element.style.top = `${contentRect.top - overlayRect.top}px`;
   element.style.width = `${contentRect.width}px`;
   element.style.height = `${contentRect.height}px`;
-}
-
-function pixelCenterSampleStep(state: RenderState): number {
-  return state.width * state.height <= 60000 ? 1 : 16;
-}
-
-function createPixelGridOverlay({
-  state,
-  contentRect,
-  overlayRect,
-}: {
-  state: RenderState;
-  contentRect: DOMRectReadOnly;
-  overlayRect: DOMRectReadOnly;
-}): SVGSVGElement | undefined {
-  if (!state.showPixelGrid && !state.showPixelCenters) {
-    return undefined;
-  }
-
-  const svg = createSvgElement('svg');
-  svg.classList.add('cpu-pixel-grid-overlay');
-  svg.setAttribute('viewBox', `0 0 ${state.width} ${state.height}`);
-  svg.setAttribute('preserveAspectRatio', 'none');
-  placeOverlayElement(svg, contentRect, overlayRect);
-
-  const defs = createSvgElement('defs');
-  svg.append(defs);
-
-  if (state.showPixelGrid) {
-    const gridPattern = createSvgElement('pattern');
-    gridPattern.id = 'cpuPixelGridPattern';
-    gridPattern.setAttribute('width', '1');
-    gridPattern.setAttribute('height', '1');
-    gridPattern.setAttribute('patternUnits', 'userSpaceOnUse');
-    const gridPath = createSvgElement('path');
-    gridPath.classList.add('cpu-pixel-grid-pattern-line');
-    gridPath.setAttribute('d', 'M 1 0 L 0 0 0 1');
-    gridPattern.append(gridPath);
-    defs.append(gridPattern);
-
-    const gridFill = createSvgElement('rect');
-    gridFill.classList.add('cpu-pixel-grid-fill');
-    gridFill.setAttribute('x', '0');
-    gridFill.setAttribute('y', '0');
-    gridFill.setAttribute('width', String(state.width));
-    gridFill.setAttribute('height', String(state.height));
-    gridFill.setAttribute('fill', 'url(#cpuPixelGridPattern)');
-    svg.append(gridFill);
-  }
-
-  if (state.showPixelCenters) {
-    const centerStep = pixelCenterSampleStep(state);
-    const centerRadius = centerStep === 1 ? 0.28 : Math.min(1.8, centerStep * 0.08);
-    const centerPattern = createSvgElement('pattern');
-    centerPattern.id = 'cpuPixelCenterPattern';
-    centerPattern.setAttribute('width', String(centerStep));
-    centerPattern.setAttribute('height', String(centerStep));
-    centerPattern.setAttribute('patternUnits', 'userSpaceOnUse');
-    const centerCircle = createSvgElement('circle');
-    centerCircle.classList.add('cpu-pixel-center-dot');
-    centerCircle.setAttribute('cx', '0.5');
-    centerCircle.setAttribute('cy', '0.5');
-    centerCircle.setAttribute('r', String(centerRadius));
-    centerPattern.append(centerCircle);
-    defs.append(centerPattern);
-
-    const centerFill = createSvgElement('rect');
-    centerFill.classList.add('cpu-pixel-center-fill');
-    centerFill.setAttribute('x', '0');
-    centerFill.setAttribute('y', '0');
-    centerFill.setAttribute('width', String(state.width));
-    centerFill.setAttribute('height', String(state.height));
-    centerFill.setAttribute('fill', 'url(#cpuPixelCenterPattern)');
-    svg.append(centerFill);
-  }
-
-  return svg;
 }
 
 function createCpuProjectionOverlay({
@@ -1374,8 +1271,6 @@ export const renderLab: LabDefinition = {
       state,
       setRenderMode,
       setRasterVisualization,
-      setPixelGrid,
-      setPixelCenters,
     );
     const scenePanel = createScenePanel(state, setWireframe, setVertices);
     const cameraPanel = createCameraPanel(state, handleCameraChange);
@@ -1422,16 +1317,6 @@ export const renderLab: LabDefinition = {
       cpuRasterDirty = true;
       cpuRasterResult = undefined;
       resetCpuPipelineStats();
-      refreshPanels();
-    }
-
-    function setPixelGrid(value: boolean): void {
-      state.showPixelGrid = value;
-      refreshPanels();
-    }
-
-    function setPixelCenters(value: boolean): void {
-      state.showPixelCenters = value;
       refreshPanels();
     }
 
@@ -1607,13 +1492,6 @@ export const renderLab: LabDefinition = {
       const overlayRect = imageOverlay.getBoundingClientRect();
       imageOverlay.replaceChildren();
 
-      const appendPixelGridOverlay = () => {
-        const pixelGridOverlay = createPixelGridOverlay({ state, contentRect, overlayRect });
-        if (pixelGridOverlay) {
-          imageOverlay.append(pixelGridOverlay);
-        }
-      };
-
       if (
         state.mode === 'cpuRaster' &&
         visualizationUsesCpuStructureOverlay(state.rasterVisualization)
@@ -1628,7 +1506,6 @@ export const renderLab: LabDefinition = {
         });
         cpuPipelineStats = overlay.stats;
         imageOverlay.append(overlay.element);
-        appendPixelGridOverlay();
         pipelinePanel.refresh();
         return;
       }
@@ -1644,7 +1521,6 @@ export const renderLab: LabDefinition = {
         }
         placeOverlayElement(cpuRasterResult.canvas, contentRect, overlayRect);
         imageOverlay.append(cpuRasterResult.canvas);
-        appendPixelGridOverlay();
         pipelinePanel.refresh();
         return;
       }

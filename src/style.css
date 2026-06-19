@@ -718,12 +718,6 @@ button:hover {
   overflow: hidden;
 }
 
-.cpu-pixel-grid-overlay {
-  position: absolute;
-  z-index: 6;
-  overflow: hidden;
-}
-
 .cpu-raster-canvas {
   position: absolute;
   z-index: 5;
@@ -757,19 +751,6 @@ button:hover {
   stroke-width: 1.2;
   vector-effect: non-scaling-stroke;
   opacity: 0.95;
-}
-
-.cpu-pixel-grid-pattern-line {
-  stroke: rgba(226, 232, 240, 0.34);
-  stroke-width: 1;
-  vector-effect: non-scaling-stroke;
-}
-
-.cpu-pixel-center-dot {
-  fill: rgba(250, 204, 21, 0.88);
-  stroke: rgba(15, 23, 42, 0.8);
-  stroke-width: 0.8;
-  vector-effect: non-scaling-stroke;
 }
 
 .projected-marker,
