@@ -10,7 +10,7 @@ The app shows the same calibrated scene from two views:
 It is organized as a set of labs. The current labs are:
 
 - `Camera Parameter Edit`: camera calibration and projection inspection
-- `Render Lab`: independent rendering playground for comparing WebGL reference output with future CPU rendering modes
+- `Render Lab`: independent rendering playground for comparing WebGL reference output with CPU rasterization modes
 
 ## Run Locally
 
@@ -65,7 +65,7 @@ The parameter editor is below the views and is split into focused panels:
 - `Point Inspector`: user-defined world points and their projection values
 - `Matrix Inspector`: computed `K`, `R`, `t`, `[R | t]`, and WebGL matrices
 
-The `Render Lab` keeps the same split view layout, but its Camera Image View includes a render-mode selector for `WebGL Reference` and `CPU Raster`. When `CPU Raster` is selected, a separate pipeline visualization selector exposes vertex projection, triangle assembly, barycentric coverage, the depth buffer, and the final color buffer. Optional pixel grid and pixel-center overlays make the raster sampling step visible.
+The `Render Lab` keeps the same split view layout, but its Camera Image View includes a render-mode selector for `WebGL Reference` and `CPU Raster`. When `CPU Raster` is selected, a separate pipeline visualization selector exposes vertex projection, frustum clipping, triangle assembly, barycentric coverage, the depth buffer, and the final color buffer. Optional pixel grid and pixel-center overlays make the raster sampling step visible, and the Pixel Inspector can lock a sampled pixel to show its CPU pipeline trace.
 
 Observer helpers can be toggled individually:
 

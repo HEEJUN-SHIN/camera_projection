@@ -2,8 +2,12 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { poseToExtrinsic } from '../../camera/extrinsic';
 import { makeIntrinsicMatrix } from '../../camera/intrinsic';
-import { projectWorldToPixel } from '../../camera/projection';
-import type { CameraExtrinsicCv, Matrix3, Quaternion, Vec3 } from '../../camera/types';
+import {
+  cameraCvPointToWebGlClip,
+  makeWebGLProjectionFromK,
+  worldToCameraCv,
+} from '../../camera/projection';
+import type { CameraExtrinsicCv, Matrix3, Matrix4, Quaternion, Vec3, Vec4 } from '../../camera/types';
 import { createTestScene } from '../../scene/createTestScene';
 import { CalibratedCamera } from '../../three/CalibratedCamera';
 import { CameraRigHelper, type CameraRigHelperVisibility } from '../../three/CameraRigHelper';
@@ -13,7 +17,7 @@ import type { LabDefinition } from '../types';
 
 type RenderMode = 'webgl' | 'cpuRaster';
 type CpuRasterBufferVisualization = 'color' | 'depth' | 'barycentric';
-type CpuRasterStructureVisualization = 'projection' | 'triangles';
+type CpuRasterStructureVisualization = 'projection' | 'clipping' | 'triangles';
 type CpuRasterVisualization = CpuRasterStructureVisualization | CpuRasterBufferVisualization;
 
 interface EulerDegrees {
@@ -61,6 +65,33 @@ interface PixelSample {
   rgba: [number, number, number, number];
   depth?: number;
   barycentric?: [number, number, number];
+  locked: boolean;
+  trace?: PixelTrace;
+}
+
+interface PixelTraceVertex {
+  u: number;
+  v: number;
+  z: number;
+}
+
+interface PixelTrace {
+  sampleX: number;
+  sampleY: number;
+  meshName: string;
+  sourceTriangleId: number;
+  rasterTriangleId: number;
+  sourceIndices: [number, number, number];
+  clippedVertexCount: number;
+  generatedClipVertices: number;
+  coverageCandidates: number;
+  depthRejected: number;
+  overwroteDepth: boolean;
+  previousDepth?: number;
+  finalDepth: number;
+  barycentric: [number, number, number];
+  color: [number, number, number];
+  rasterVertices: [PixelTraceVertex, PixelTraceVertex, PixelTraceVertex];
 }
 
 interface CpuProjectionStats {
@@ -69,6 +100,9 @@ interface CpuProjectionStats {
   clippedVertices: number;
   triangles: number;
   pixels: number;
+  sourceTriangles: number;
+  clippedTriangles: number;
+  generatedClipVertices: number;
   minDepth?: number;
   maxDepth?: number;
 }
@@ -78,6 +112,7 @@ interface CpuRasterResult {
   imageData: ImageData;
   depthBuffer: Float64Array;
   barycentricBuffer: Float32Array;
+  traceByPixel: Map<number, PixelTrace>;
   stats: CpuProjectionStats;
 }
 
@@ -117,10 +152,11 @@ const renderModes: { value: RenderMode; label: string }[] = [
 
 const cpuRasterVisualizations: { value: CpuRasterVisualization; label: string }[] = [
   { value: 'projection', label: '1. Vertex Projection' },
-  { value: 'triangles', label: '2. Triangle Assembly' },
-  { value: 'barycentric', label: '3. Coverage / Barycentric' },
-  { value: 'depth', label: '4. Depth Buffer' },
-  { value: 'color', label: '5. Final Color Buffer' },
+  { value: 'clipping', label: '2. Frustum Clipping' },
+  { value: 'triangles', label: '3. Triangle Assembly' },
+  { value: 'barycentric', label: '4. Coverage / Barycentric' },
+  { value: 'depth', label: '5. Depth Buffer' },
+  { value: 'color', label: '6. Final Color Buffer' },
 ];
 
 const TARGET_RENDER_LAYER = 0;
@@ -249,7 +285,20 @@ function visualizationUsesCpuRasterBuffer(
 function visualizationUsesCpuStructureOverlay(
   visualization: CpuRasterVisualization,
 ): visualization is CpuRasterStructureVisualization {
-  return visualization === 'projection' || visualization === 'triangles';
+  return visualization === 'projection' || visualization === 'clipping' || visualization === 'triangles';
+}
+
+function makeEmptyCpuProjectionStats(): CpuProjectionStats {
+  return {
+    vertices: 0,
+    edges: 0,
+    clippedVertices: 0,
+    triangles: 0,
+    pixels: 0,
+    sourceTriangles: 0,
+    clippedTriangles: 0,
+    generatedClipVertices: 0,
+  };
 }
 
 function cameraValue(state: RenderState, key: CameraFieldKey): number {
@@ -506,6 +555,8 @@ function createPipelinePanel(
   const targetValue = document.createElement('strong');
   const cpuVerticesValue = document.createElement('strong');
   const cpuEdgesValue = document.createElement('strong');
+  const sourceTrianglesValue = document.createElement('strong');
+  const clippingValue = document.createElement('strong');
   const cpuTrianglesValue = document.createElement('strong');
   const shadedPixelsValue = document.createElement('strong');
   const depthRangeValue = document.createElement('strong');
@@ -517,6 +568,8 @@ function createPipelinePanel(
   const targetRow = makeKvRow('Target', targetValue);
   const cpuVerticesRow = makeKvRow('CPU vertices', cpuVerticesValue);
   const cpuEdgesRow = makeKvRow('CPU edges', cpuEdgesValue);
+  const sourceTrianglesRow = makeKvRow('Source tris', sourceTrianglesValue);
+  const clippingRow = makeKvRow('Clipping', clippingValue);
   const cpuTrianglesRow = makeKvRow('CPU triangles', cpuTrianglesValue);
   const shadedPixelsRow = makeKvRow('Shaded pixels', shadedPixelsValue);
   const depthRangeRow = makeKvRow('Depth range', depthRangeValue);
@@ -528,6 +581,8 @@ function createPipelinePanel(
     targetRow,
     cpuVerticesRow,
     cpuEdgesRow,
+    sourceTrianglesRow,
+    clippingRow,
     cpuTrianglesRow,
     shadedPixelsRow,
     depthRangeRow,
@@ -550,19 +605,25 @@ function createPipelinePanel(
       const showRasterStats =
         state.mode === 'cpuRaster' && visualizationUsesCpuRasterBuffer(state.rasterVisualization);
       const showCpuStats = showStructureStats || showRasterStats;
+      const showTriangleStats = showCpuRaster && state.rasterVisualization !== 'projection';
       visualizationRow.style.display = showCpuRaster ? '' : 'none';
       cpuVerticesRow.style.display = showCpuStats ? '' : 'none';
       cpuEdgesRow.style.display =
         state.mode === 'cpuRaster' && state.rasterVisualization === 'triangles' ? '' : 'none';
-      cpuTrianglesRow.style.display =
-        state.mode === 'cpuRaster' && state.rasterVisualization !== 'projection' ? '' : 'none';
+      sourceTrianglesRow.style.display = showTriangleStats ? '' : 'none';
+      clippingRow.style.display = showTriangleStats ? '' : 'none';
+      cpuTrianglesRow.style.display = showTriangleStats ? '' : 'none';
       shadedPixelsRow.style.display = showRasterStats ? '' : 'none';
       depthRangeRow.style.display = showRasterStats ? '' : 'none';
       cpuVerticesValue.textContent = showCpuStats
         ? `${stats.vertices} visible, ${stats.clippedVertices} clipped`
         : '-';
       cpuEdgesValue.textContent = state.rasterVisualization === 'triangles' ? String(stats.edges) : '-';
-      cpuTrianglesValue.textContent = state.rasterVisualization !== 'projection' ? String(stats.triangles) : '-';
+      sourceTrianglesValue.textContent = showTriangleStats ? String(stats.sourceTriangles) : '-';
+      clippingValue.textContent = showTriangleStats
+        ? `${stats.clippedTriangles} clipped, ${stats.generatedClipVertices} new vertices`
+        : '-';
+      cpuTrianglesValue.textContent = showTriangleStats ? String(stats.triangles) : '-';
       shadedPixelsValue.textContent = showRasterStats ? String(stats.pixels) : '-';
       depthRangeValue.textContent = showRasterStats && stats.minDepth !== undefined && stats.maxDepth !== undefined
         ? `${formatNumber(stats.minDepth, 3)} .. ${formatNumber(stats.maxDepth, 3)}`
@@ -571,8 +632,10 @@ function createPipelinePanel(
         noteValue.textContent = 'The scene is rendered through the calibrated WebGL projection matrix.';
       } else if (state.rasterVisualization === 'projection') {
         noteValue.textContent = 'Vertex Projection transforms mesh vertices with OpenCV R, t, and K before any triangle fill happens.';
+      } else if (state.rasterVisualization === 'clipping') {
+        noteValue.textContent = 'Frustum Clipping cuts projected triangles against the same homogeneous clip volume WebGL uses.';
       } else if (state.rasterVisualization === 'triangles') {
-        noteValue.textContent = 'Triangle Assembly connects projected vertices into mesh triangles before any pixel coverage test happens.';
+        noteValue.textContent = 'Triangle Assembly triangulates the clipped polygons before any pixel coverage test happens.';
       } else if (state.rasterVisualization === 'color') {
         noteValue.textContent = 'Final Color Buffer fills projected triangles and resolves visibility with the CPU z-buffer.';
       } else if (state.rasterVisualization === 'depth') {
@@ -589,19 +652,37 @@ function createPipelinePanel(
 function createPixelInspectorPanel(sampleRef: () => PixelSample | undefined): Panel {
   const section = document.createElement('section');
   section.className = 'control-section';
+  const sampleModeValue = document.createElement('strong');
   const pixelValue = document.createElement('strong');
+  const sampleCenterValue = document.createElement('strong');
   const colorValue = document.createElement('strong');
   const alphaValue = document.createElement('strong');
   const depthValue = document.createElement('strong');
   const barycentricValue = document.createElement('strong');
+  const meshValue = document.createElement('strong');
+  const triangleValue = document.createElement('strong');
+  const clippingValue = document.createElement('strong');
+  const coverageValue = document.createElement('strong');
+  const depthTestValue = document.createElement('strong');
+  const colorWriteValue = document.createElement('strong');
+  const rasterVerticesValue = document.createElement('strong');
   section.innerHTML = '<h2>Pixel Inspector</h2>';
   section.append(
+    makeKvRow('Sample', sampleModeValue),
     makeKvRow('Pixel', pixelValue),
+    makeKvRow('Center', sampleCenterValue),
     makeKvRow('RGBA', colorValue),
     makeKvRow('Alpha', alphaValue),
     makeKvRow('Depth', depthValue),
     makeKvRow('Barycentric', barycentricValue),
-    makeParagraph('Move over Camera Image View to sample the rendered target.'),
+    makeKvRow('Mesh', meshValue),
+    makeKvRow('Triangle', triangleValue),
+    makeKvRow('Clipping', clippingValue),
+    makeKvRow('Coverage', coverageValue),
+    makeKvRow('Depth test', depthTestValue),
+    makeKvRow('Color write', colorWriteValue),
+    makeKvRow('Raster tri', rasterVerticesValue),
+    makeParagraph('Hover samples the image. Click a pixel to lock or unlock it.'),
   );
 
   return {
@@ -609,20 +690,57 @@ function createPixelInspectorPanel(sampleRef: () => PixelSample | undefined): Pa
     refresh() {
       const sample = sampleRef();
       if (!sample) {
+        sampleModeValue.textContent = '-';
         pixelValue.textContent = '-';
+        sampleCenterValue.textContent = '-';
         colorValue.textContent = '-';
         alphaValue.textContent = '-';
         depthValue.textContent = '-';
         barycentricValue.textContent = '-';
+        meshValue.textContent = '-';
+        triangleValue.textContent = '-';
+        clippingValue.textContent = '-';
+        coverageValue.textContent = '-';
+        depthTestValue.textContent = '-';
+        colorWriteValue.textContent = '-';
+        rasterVerticesValue.textContent = '-';
         return;
       }
+      sampleModeValue.textContent = sample.locked ? 'Locked' : 'Hover';
       pixelValue.textContent = `${sample.x}, ${sample.y}`;
+      sampleCenterValue.textContent = `${formatNumber(sample.x + 0.5, 1)}, ${formatNumber(sample.y + 0.5, 1)}`;
       colorValue.textContent = `${sample.rgba[0]}, ${sample.rgba[1]}, ${sample.rgba[2]}, ${sample.rgba[3]}`;
       alphaValue.textContent = formatNumber(sample.rgba[3] / 255, 3);
       depthValue.textContent = sample.depth === undefined ? '-' : formatNumber(sample.depth, 4);
       barycentricValue.textContent = sample.barycentric === undefined
         ? '-'
         : sample.barycentric.map((value) => formatNumber(value, 3)).join(', ');
+      if (!sample.trace) {
+        meshValue.textContent = '-';
+        triangleValue.textContent = 'background or WebGL sample';
+        clippingValue.textContent = '-';
+        coverageValue.textContent = '-';
+        depthTestValue.textContent = '-';
+        colorWriteValue.textContent = '-';
+        rasterVerticesValue.textContent = '-';
+        return;
+      }
+
+      const trace = sample.trace;
+      meshValue.textContent = trace.meshName;
+      triangleValue.textContent =
+        `source #${trace.sourceTriangleId} [${trace.sourceIndices.join(', ')}], raster #${trace.rasterTriangleId}`;
+      clippingValue.textContent =
+        `${trace.clippedVertexCount} vertices, ${trace.generatedClipVertices} generated`;
+      coverageValue.textContent =
+        `${trace.coverageCandidates} candidates, ${trace.depthRejected} depth rejected`;
+      depthTestValue.textContent = trace.overwroteDepth && trace.previousDepth !== undefined
+        ? `passed; replaced z ${formatNumber(trace.previousDepth, 4)}`
+        : 'passed; first visible surface';
+      colorWriteValue.textContent = `rgb(${trace.color.join(', ')}) at z ${formatNumber(trace.finalDepth, 4)}`;
+      rasterVerticesValue.textContent = trace.rasterVertices
+        .map((vertex) => `(${formatNumber(vertex.u, 1)}, ${formatNumber(vertex.v, 1)}, z ${formatNumber(vertex.z, 3)})`)
+        .join(' ');
     },
   };
 }
@@ -751,43 +869,6 @@ function rebuildVertexMarkers(scene: THREE.Scene, target: THREE.Group, enabled: 
   setLayerRecursive(target, 0);
 }
 
-function collectTriangleEdges(geometry: THREE.BufferGeometry): [number, number][] {
-  const position = geometry.attributes.position;
-  if (!position) {
-    return [];
-  }
-
-  const edges = new Set<string>();
-  const addEdge = (a: number, b: number) => {
-    const low = Math.min(a, b);
-    const high = Math.max(a, b);
-    edges.add(`${low}:${high}`);
-  };
-  const index = geometry.index;
-
-  if (index) {
-    for (let triangle = 0; triangle + 2 < index.count; triangle += 3) {
-      const a = index.getX(triangle);
-      const b = index.getX(triangle + 1);
-      const c = index.getX(triangle + 2);
-      addEdge(a, b);
-      addEdge(b, c);
-      addEdge(c, a);
-    }
-  } else {
-    for (let triangle = 0; triangle + 2 < position.count; triangle += 3) {
-      addEdge(triangle, triangle + 1);
-      addEdge(triangle + 1, triangle + 2);
-      addEdge(triangle + 2, triangle);
-    }
-  }
-
-  return [...edges].map((edge) => {
-    const [a, b] = edge.split(':').map(Number);
-    return [a, b];
-  });
-}
-
 function collectTriangleIndices(geometry: THREE.BufferGeometry): [number, number, number][] {
   const position = geometry.attributes.position;
   if (!position) {
@@ -807,6 +888,161 @@ function collectTriangleIndices(geometry: THREE.BufferGeometry): [number, number
   }
 
   return triangles;
+}
+
+interface CpuRasterVertex {
+  camera: Vec3;
+  clip: Vec4;
+  u: number;
+  v: number;
+  z: number;
+  invZ: number;
+  sourceIndex?: number;
+}
+
+interface ClipPlane {
+  name: 'left' | 'right' | 'bottom' | 'top' | 'near' | 'far';
+  distance(vertex: CpuRasterVertex): number;
+}
+
+const CLIP_EPSILON = 1e-7;
+
+const clipPlanes: ClipPlane[] = [
+  { name: 'left', distance: (vertex) => vertex.clip[0] + vertex.clip[3] },
+  { name: 'right', distance: (vertex) => vertex.clip[3] - vertex.clip[0] },
+  { name: 'bottom', distance: (vertex) => vertex.clip[1] + vertex.clip[3] },
+  { name: 'top', distance: (vertex) => vertex.clip[3] - vertex.clip[1] },
+  { name: 'near', distance: (vertex) => vertex.clip[2] + vertex.clip[3] },
+  { name: 'far', distance: (vertex) => vertex.clip[3] - vertex.clip[2] },
+];
+
+function makeCpuRasterVertex(
+  camera: Vec3,
+  clip: Vec4,
+  state: RenderState,
+  sourceIndex?: number,
+): CpuRasterVertex {
+  const w = Math.abs(clip[3]) < 1e-12 ? 1e-12 : clip[3];
+  const ndcX = clip[0] / w;
+  const ndcY = clip[1] / w;
+  const z = camera[2];
+  return {
+    camera,
+    clip,
+    u: ((ndcX + 1) * state.width) / 2,
+    v: ((1 - ndcY) * state.height) / 2,
+    z,
+    invZ: z > 0 ? 1 / z : 0,
+    sourceIndex,
+  };
+}
+
+function interpolateCpuRasterVertex(
+  start: CpuRasterVertex,
+  end: CpuRasterVertex,
+  amount: number,
+  state: RenderState,
+): CpuRasterVertex {
+  const lerp = (a: number, b: number) => a + (b - a) * amount;
+  const camera: Vec3 = [
+    lerp(start.camera[0], end.camera[0]),
+    lerp(start.camera[1], end.camera[1]),
+    lerp(start.camera[2], end.camera[2]),
+  ];
+  const clip: Vec4 = [
+    lerp(start.clip[0], end.clip[0]),
+    lerp(start.clip[1], end.clip[1]),
+    lerp(start.clip[2], end.clip[2]),
+    lerp(start.clip[3], end.clip[3]),
+  ];
+  return makeCpuRasterVertex(camera, clip, state);
+}
+
+function isInsideClipVolume(vertex: CpuRasterVertex): boolean {
+  return vertex.clip[3] > 0 && clipPlanes.every((plane) => plane.distance(vertex) >= -CLIP_EPSILON);
+}
+
+function clipPolygonToFrustum(polygon: CpuRasterVertex[], state: RenderState): CpuRasterVertex[] {
+  let output = polygon;
+  for (const plane of clipPlanes) {
+    const input = output;
+    output = [];
+    if (input.length === 0) {
+      break;
+    }
+
+    for (let index = 0; index < input.length; index += 1) {
+      const start = input[index];
+      const end = input[(index + 1) % input.length];
+      const startDistance = plane.distance(start);
+      const endDistance = plane.distance(end);
+      const startInside = startDistance >= -CLIP_EPSILON;
+      const endInside = endDistance >= -CLIP_EPSILON;
+
+      if (startInside && endInside) {
+        output.push(end);
+      } else if (startInside && !endInside) {
+        const denominator = startDistance - endDistance;
+        if (Math.abs(denominator) > 1e-12) {
+          output.push(interpolateCpuRasterVertex(start, end, startDistance / denominator, state));
+        }
+      } else if (!startInside && endInside) {
+        const denominator = startDistance - endDistance;
+        if (Math.abs(denominator) > 1e-12) {
+          output.push(interpolateCpuRasterVertex(start, end, startDistance / denominator, state));
+        }
+        output.push(end);
+      }
+    }
+  }
+
+  return output;
+}
+
+function projectGeometryVertices({
+  object,
+  state,
+  snapshot,
+  projectionGl,
+}: {
+  object: THREE.Mesh;
+  state: RenderState;
+  snapshot: RenderSnapshot;
+  projectionGl: Matrix4;
+}): CpuRasterVertex[] {
+  const geometry = object.geometry as THREE.BufferGeometry | undefined;
+  const position = geometry?.attributes.position;
+  if (!geometry || !position) {
+    return [];
+  }
+
+  const worldPoint = new THREE.Vector3();
+  const vertices: CpuRasterVertex[] = [];
+  for (let index = 0; index < position.count; index += 1) {
+    worldPoint.fromBufferAttribute(position, index);
+    worldPoint.applyMatrix4(object.matrixWorld);
+    const camera = worldToCameraCv([worldPoint.x, worldPoint.y, worldPoint.z], snapshot.extrinsic);
+    const clip = cameraCvPointToWebGlClip(camera, projectionGl);
+    vertices.push(makeCpuRasterVertex(camera, clip, state, index));
+  }
+
+  return vertices;
+}
+
+function generatedClipVertexCount(polygon: CpuRasterVertex[]): number {
+  return polygon.filter((vertex) => vertex.sourceIndex === undefined).length;
+}
+
+function triangleTraceVertices(
+  a: CpuRasterVertex,
+  b: CpuRasterVertex,
+  c: CpuRasterVertex,
+): [PixelTraceVertex, PixelTraceVertex, PixelTraceVertex] {
+  return [
+    { u: a.u, v: a.v, z: a.z },
+    { u: b.u, v: b.v, z: b.z },
+    { u: c.u, v: c.v, z: c.z },
+  ];
 }
 
 function createSvgElement<K extends keyof SVGElementTagNameMap>(tagName: K): SVGElementTagNameMap[K] {
@@ -922,13 +1158,8 @@ function createCpuProjectionOverlay({
   svg.setAttribute('preserveAspectRatio', 'none');
   placeOverlayElement(svg, contentRect, overlayRect);
 
-  const stats: CpuProjectionStats = {
-    vertices: 0,
-    edges: 0,
-    clippedVertices: 0,
-    triangles: 0,
-    pixels: 0,
-  };
+  const stats = makeEmptyCpuProjectionStats();
+  const projectionGl = makeWebGLProjectionFromK(snapshot.K, state.width, state.height, state.near, state.far);
   const background = createSvgElement('rect');
   background.classList.add('cpu-structure-background');
   background.setAttribute('x', '0');
@@ -955,82 +1186,101 @@ function createCpuProjectionOverlay({
       return;
     }
 
-    const projections: {
-      u: number;
-      v: number;
-      projectable: boolean;
-      insideImage: boolean;
-    }[] = [];
-    const worldPoint = new THREE.Vector3();
-
-    for (let index = 0; index < position.count; index += 1) {
-      worldPoint.fromBufferAttribute(position, index);
-      worldPoint.applyMatrix4(object.matrixWorld);
-      const projected = projectWorldToPixel(
-        [worldPoint.x, worldPoint.y, worldPoint.z],
-        snapshot.K,
-        snapshot.extrinsic.R,
-        snapshot.extrinsic.t,
-      );
-      const z = projected.cameraCoordinate[2];
-      const projectable = !projected.behindCamera && z >= state.near && z <= state.far;
-      const [u, v] = projected.pixel;
-      const insideImage = projectable && u >= 0 && u <= state.width && v >= 0 && v <= state.height;
-      projections.push({ u, v, projectable, insideImage });
-
-      if (insideImage) {
+    const projections = projectGeometryVertices({ object, state, snapshot, projectionGl });
+    for (const projection of projections) {
+      if (isInsideClipVolume(projection)) {
         stats.vertices += 1;
       } else {
         stats.clippedVertices += 1;
       }
     }
 
-    if (visualization === 'triangles') {
+    if (visualization === 'clipping' || visualization === 'triangles') {
       for (const [ia, ib, ic] of collectTriangleIndices(geometry)) {
         const a = projections[ia];
         const b = projections[ib];
         const c = projections[ic];
-        if (!a?.projectable || !b?.projectable || !c?.projectable) {
+        if (!a || !b || !c) {
           continue;
         }
-        const area = edgeFunction(a.u, a.v, b.u, b.v, c.u, c.v);
-        if (Math.abs(area) < 1e-7) {
+        stats.sourceTriangles += 1;
+        const clippedPolygon = clipPolygonToFrustum([a, b, c], state);
+        if (clippedPolygon.length < 3) {
+          stats.clippedTriangles += 1;
           continue;
         }
-        const polygon = createSvgElement('polygon');
-        polygon.classList.add('cpu-triangle-outline');
-        polygon.setAttribute('points', `${a.u},${a.v} ${b.u},${b.v} ${c.u},${c.v}`);
-        triangleGroup.append(polygon);
-        stats.triangles += 1;
-      }
 
-      for (const [a, b] of collectTriangleEdges(geometry)) {
-        const start = projections[a];
-        const end = projections[b];
-        if (!start?.projectable || !end?.projectable) {
-          continue;
+        const generatedVertices = generatedClipVertexCount(clippedPolygon);
+        stats.generatedClipVertices += generatedVertices;
+        if (generatedVertices > 0 || clippedPolygon.length !== 3) {
+          stats.clippedTriangles += 1;
         }
-        const line = createSvgElement('line');
-        line.classList.add('cpu-projection-edge');
-        line.setAttribute('x1', String(start.u));
-        line.setAttribute('y1', String(start.v));
-        line.setAttribute('x2', String(end.u));
-        line.setAttribute('y2', String(end.v));
-        edgeGroup.append(line);
-        stats.edges += 1;
+
+        if (visualization === 'clipping') {
+          const clippedShape = createSvgElement('polygon');
+          clippedShape.classList.add('cpu-clipped-polygon');
+          clippedShape.setAttribute('points', clippedPolygon.map((vertex) => `${vertex.u},${vertex.v}`).join(' '));
+          triangleGroup.append(clippedShape);
+          stats.triangles += Math.max(1, clippedPolygon.length - 2);
+        } else {
+          for (let index = 1; index + 1 < clippedPolygon.length; index += 1) {
+            const triA = clippedPolygon[0];
+            const triB = clippedPolygon[index];
+            const triC = clippedPolygon[index + 1];
+            const area = edgeFunction(triA.u, triA.v, triB.u, triB.v, triC.u, triC.v);
+            if (Math.abs(area) < 1e-7) {
+              continue;
+            }
+            const polygon = createSvgElement('polygon');
+            polygon.classList.add('cpu-triangle-outline');
+            polygon.setAttribute('points', `${triA.u},${triA.v} ${triB.u},${triB.v} ${triC.u},${triC.v}`);
+            triangleGroup.append(polygon);
+            stats.triangles += 1;
+
+            const edges: [CpuRasterVertex, CpuRasterVertex][] = [
+              [triA, triB],
+              [triB, triC],
+              [triC, triA],
+            ];
+            for (const [start, end] of edges) {
+              const line = createSvgElement('line');
+              line.classList.add('cpu-projection-edge');
+              line.setAttribute('x1', String(start.u));
+              line.setAttribute('y1', String(start.v));
+              line.setAttribute('x2', String(end.u));
+              line.setAttribute('y2', String(end.v));
+              edgeGroup.append(line);
+              stats.edges += 1;
+            }
+          }
+        }
+
+        for (const vertex of clippedPolygon) {
+          const circle = createSvgElement('circle');
+          circle.classList.add('cpu-projection-vertex');
+          if (vertex.sourceIndex === undefined) {
+            circle.classList.add('cpu-generated-clip-vertex');
+          }
+          circle.setAttribute('cx', String(vertex.u));
+          circle.setAttribute('cy', String(vertex.v));
+          circle.setAttribute('r', vertex.sourceIndex === undefined ? '2.8' : '2.2');
+          vertexGroup.append(circle);
+        }
       }
     }
 
-    for (const projection of projections) {
-      if (!projection.insideImage) {
-        continue;
+    if (visualization === 'projection') {
+      for (const projection of projections) {
+        if (!isInsideClipVolume(projection)) {
+          continue;
+        }
+        const circle = createSvgElement('circle');
+        circle.classList.add('cpu-projection-vertex');
+        circle.setAttribute('cx', String(projection.u));
+        circle.setAttribute('cy', String(projection.v));
+        circle.setAttribute('r', '3.4');
+        vertexGroup.append(circle);
       }
-      const circle = createSvgElement('circle');
-      circle.classList.add('cpu-projection-vertex');
-      circle.setAttribute('cx', String(projection.u));
-      circle.setAttribute('cy', String(projection.v));
-      circle.setAttribute('r', visualization === 'projection' ? '3.4' : '2.2');
-      vertexGroup.append(circle);
     }
   });
 
@@ -1103,14 +1353,11 @@ function createCpuRasterResult(
     imageData.data[offset + 3] = 255;
   }
 
-  const stats: CpuProjectionStats = {
-    vertices: 0,
-    edges: 0,
-    clippedVertices: 0,
-    triangles: 0,
-    pixels: 0,
-  };
-  const worldPoint = new THREE.Vector3();
+  const stats = makeEmptyCpuProjectionStats();
+  const traceByPixel = new Map<number, PixelTrace>();
+  const projectionGl = makeWebGLProjectionFromK(snapshot.K, state.width, state.height, state.near, state.far);
+  let sourceTriangleId = 0;
+  let rasterTriangleId = 0;
 
   scene.updateMatrixWorld(true);
   scene.traverse((object) => {
@@ -1125,47 +1372,12 @@ function createCpuRasterResult(
     }
 
     const rgb = materialToRgb(object.material as THREE.Material | THREE.Material[] | undefined);
-    const vertices: {
-      u: number;
-      v: number;
-      z: number;
-      invZ: number;
-      projectable: boolean;
-      insideImage: boolean;
-    }[] = [];
+    const vertices = projectGeometryVertices({ object, state, snapshot, projectionGl });
 
-    // Project every mesh vertex with the same OpenCV math used by the calibration lab.
-    for (let index = 0; index < position.count; index += 1) {
-      worldPoint.fromBufferAttribute(position, index);
-      worldPoint.applyMatrix4(object.matrixWorld);
-      const projected = projectWorldToPixel(
-        [worldPoint.x, worldPoint.y, worldPoint.z],
-        snapshot.K,
-        snapshot.extrinsic.R,
-        snapshot.extrinsic.t,
-      );
-      /*
-      < math > 
-      Pc = R * Pw + t
-      x = X / Z
-      y = Y / Z
-      u = fx * x + skew * y + cx
-      v = fy * y + cy
-      */
-      const z = projected.cameraCoordinate[2];
-      const [u, v] = projected.pixel;
-      const projectable = !projected.behindCamera && z >= state.near && z <= state.far;
-      const insideImage = projectable && u >= 0 && u <= state.width && v >= 0 && v <= state.height;
-      vertices.push({
-        u,
-        v,
-        z,
-        invZ: z > 0 ? 1 / z : 0,
-        projectable,
-        insideImage,
-      });
-
-      if (insideImage) {
+    // Project every mesh vertex, then classify it against the same homogeneous
+    // clip volume WebGL uses before perspective divide.
+    for (const vertex of vertices) {
+      if (isInsideClipVolume(vertex)) {
         stats.vertices += 1;
       } else {
         stats.clippedVertices += 1;
@@ -1174,72 +1386,116 @@ function createCpuRasterResult(
 
     // Rasterize each triangle independently into the CPU color/depth buffers.
     for (const [ia, ib, ic] of collectTriangleIndices(geometry)) {
+      sourceTriangleId += 1;
+      stats.sourceTriangles += 1;
       const a = vertices[ia];
       const b = vertices[ib];
       const c = vertices[ic];
-      if (!a?.projectable || !b?.projectable || !c?.projectable) {
+      if (!a || !b || !c) {
         continue;
       }
 
-      const area = edgeFunction(a.u, a.v, b.u, b.v, c.u, c.v);
-      if (Math.abs(area) < 1e-7) {
+      const clippedPolygon = clipPolygonToFrustum([a, b, c], state);
+      if (clippedPolygon.length < 3) {
+        stats.clippedTriangles += 1;
         continue;
       }
 
-      // Limit the expensive per-pixel test to the triangle's screen-space bounds.
-      const minX = Math.max(0, Math.floor(Math.min(a.u, b.u, c.u)));
-      const maxX = Math.min(state.width - 1, Math.ceil(Math.max(a.u, b.u, c.u)));
-      const minY = Math.max(0, Math.floor(Math.min(a.v, b.v, c.v)));
-      const maxY = Math.min(state.height - 1, Math.ceil(Math.max(a.v, b.v, c.v)));
-      if (maxX < minX || maxY < minY) {
-        continue;
+      const generatedVertices = generatedClipVertexCount(clippedPolygon);
+      stats.generatedClipVertices += generatedVertices;
+      if (generatedVertices > 0 || clippedPolygon.length !== 3) {
+        stats.clippedTriangles += 1;
       }
 
-      stats.triangles += 1;
-      for (let y = minY; y <= maxY; y += 1) {
-        for (let x = minX; x <= maxX; x += 1) {
-          // Test pixel centers. If all barycentric weights are non-negative,
-          // the pixel center lies inside the projected triangle.
-          const px = x + 0.5;
-          const py = y + 0.5;
-          const w0 = edgeFunction(b.u, b.v, c.u, c.v, px, py) / area;
-          const w1 = edgeFunction(c.u, c.v, a.u, a.v, px, py) / area;
-          const w2 = edgeFunction(a.u, a.v, b.u, b.v, px, py) / area;
-          if (w0 < -1e-6 || w1 < -1e-6 || w2 < -1e-6) {
-            continue;
-          }
+      for (let polygonIndex = 1; polygonIndex + 1 < clippedPolygon.length; polygonIndex += 1) {
+        const triA = clippedPolygon[0];
+        const triB = clippedPolygon[polygonIndex];
+        const triC = clippedPolygon[polygonIndex + 1];
+        const area = edgeFunction(triA.u, triA.v, triB.u, triB.v, triC.u, triC.v);
+        if (Math.abs(area) < 1e-7) {
+          continue;
+        }
 
-          // Interpolate inverse depth. This is the same perspective-friendly
-          // quantity we will reuse for attributes in later labs.
-          const invZ = w0 * a.invZ + w1 * b.invZ + w2 * c.invZ;
-          if (invZ <= 0) {
-            continue;
-          }
-          const z = 1 / invZ;
-          const pixelIndex = y * state.width + x;
-          // Smaller camera-space z is closer to the camera in OpenCV coordinates.
-          if (z >= depthBuffer[pixelIndex]) {
-            continue;
-          }
+        // Limit the expensive per-pixel test to the triangle's screen-space bounds.
+        const minX = Math.max(0, Math.floor(Math.min(triA.u, triB.u, triC.u)));
+        const maxX = Math.min(state.width - 1, Math.ceil(Math.max(triA.u, triB.u, triC.u)));
+        const minY = Math.max(0, Math.floor(Math.min(triA.v, triB.v, triC.v)));
+        const maxY = Math.min(state.height - 1, Math.ceil(Math.max(triA.v, triB.v, triC.v)));
+        if (maxX < minX || maxY < minY) {
+          continue;
+        }
 
-          // Flat color for v1: one material color per triangle, no lighting yet.
-          depthBuffer[pixelIndex] = z;
-          const barycentricOffset = pixelIndex * 3;
-          barycentricBuffer[barycentricOffset] = w0;
-          barycentricBuffer[barycentricOffset + 1] = w1;
-          barycentricBuffer[barycentricOffset + 2] = w2;
-          const offset = pixelIndex * 4;
-          if (visualization === 'barycentric') {
-            imageData.data[offset] = Math.round(w0 * 255);
-            imageData.data[offset + 1] = Math.round(w1 * 255);
-            imageData.data[offset + 2] = Math.round(w2 * 255);
-          } else if (visualization === 'color') {
-            imageData.data[offset] = rgb[0];
-            imageData.data[offset + 1] = rgb[1];
-            imageData.data[offset + 2] = rgb[2];
+        rasterTriangleId += 1;
+        stats.triangles += 1;
+        for (let y = minY; y <= maxY; y += 1) {
+          for (let x = minX; x <= maxX; x += 1) {
+            // Test pixel centers. If all barycentric weights are non-negative,
+            // the pixel center lies inside the projected triangle.
+            const px = x + 0.5;
+            const py = y + 0.5;
+            const w0 = edgeFunction(triB.u, triB.v, triC.u, triC.v, px, py) / area;
+            const w1 = edgeFunction(triC.u, triC.v, triA.u, triA.v, px, py) / area;
+            const w2 = edgeFunction(triA.u, triA.v, triB.u, triB.v, px, py) / area;
+            if (w0 < -1e-6 || w1 < -1e-6 || w2 < -1e-6) {
+              continue;
+            }
+
+            // Interpolate inverse depth. This is the same perspective-friendly
+            // quantity we will reuse for attributes in later labs.
+            const invZ = w0 * triA.invZ + w1 * triB.invZ + w2 * triC.invZ;
+            if (invZ <= 0) {
+              continue;
+            }
+            const z = 1 / invZ;
+            const pixelIndex = y * state.width + x;
+            const previousDepth = depthBuffer[pixelIndex];
+            const previousTrace = traceByPixel.get(pixelIndex);
+            // Smaller camera-space z is closer to the camera in OpenCV coordinates.
+            if (z >= previousDepth) {
+              if (previousTrace) {
+                previousTrace.coverageCandidates += 1;
+                previousTrace.depthRejected += 1;
+              }
+              continue;
+            }
+
+            // Flat color for v1: one material color per triangle, no lighting yet.
+            depthBuffer[pixelIndex] = z;
+            const barycentricOffset = pixelIndex * 3;
+            barycentricBuffer[barycentricOffset] = w0;
+            barycentricBuffer[barycentricOffset + 1] = w1;
+            barycentricBuffer[barycentricOffset + 2] = w2;
+            traceByPixel.set(pixelIndex, {
+              sampleX: px,
+              sampleY: py,
+              meshName: object.name || object.geometry.name || 'mesh',
+              sourceTriangleId,
+              rasterTriangleId,
+              sourceIndices: [ia, ib, ic],
+              clippedVertexCount: clippedPolygon.length,
+              generatedClipVertices: generatedVertices,
+              coverageCandidates: (previousTrace?.coverageCandidates ?? 0) + 1,
+              depthRejected: previousTrace?.depthRejected ?? 0,
+              overwroteDepth: Number.isFinite(previousDepth),
+              previousDepth: Number.isFinite(previousDepth) ? previousDepth : undefined,
+              finalDepth: z,
+              barycentric: [w0, w1, w2],
+              color: rgb,
+              rasterVertices: triangleTraceVertices(triA, triB, triC),
+            });
+            const offset = pixelIndex * 4;
+            if (visualization === 'barycentric') {
+              imageData.data[offset] = Math.round(w0 * 255);
+              imageData.data[offset + 1] = Math.round(w1 * 255);
+              imageData.data[offset + 2] = Math.round(w2 * 255);
+            } else if (visualization === 'color') {
+              imageData.data[offset] = rgb[0];
+              imageData.data[offset + 1] = rgb[1];
+              imageData.data[offset + 2] = rgb[2];
+            }
+            imageData.data[offset + 3] = 255;
+            stats.pixels += 1;
           }
-          imageData.data[offset + 3] = 255;
-          stats.pixels += 1;
         }
       }
     }
@@ -1279,7 +1535,7 @@ function createCpuRasterResult(
   }
 
   context.putImageData(imageData, 0, 0);
-  return { canvas, imageData, depthBuffer, barycentricBuffer, stats };
+  return { canvas, imageData, depthBuffer, barycentricBuffer, traceByPixel, stats };
 }
 
 export const renderLab: LabDefinition = {
@@ -1316,15 +1572,10 @@ export const renderLab: LabDefinition = {
     let disposed = false;
     let lastImageViewport: ViewportRect | undefined;
     let pixelSample: PixelSample | undefined;
+    let lockedPixel: { x: number; y: number } | undefined;
     let cpuRasterDirty = true;
     let cpuRasterResult: CpuRasterResult | undefined;
-    let cpuPipelineStats: CpuProjectionStats = {
-      vertices: 0,
-      edges: 0,
-      clippedVertices: 0,
-      triangles: 0,
-      pixels: 0,
-    };
+    let cpuPipelineStats = makeEmptyCpuProjectionStats();
 
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -1394,13 +1645,7 @@ export const renderLab: LabDefinition = {
     }
 
     function resetCpuPipelineStats(): void {
-      cpuPipelineStats = {
-        vertices: 0,
-        edges: 0,
-        clippedVertices: 0,
-        triangles: 0,
-        pixels: 0,
-      };
+      cpuPipelineStats = makeEmptyCpuProjectionStats();
     }
 
     function markCalibrationDirty(): void {
@@ -1491,6 +1736,7 @@ export const renderLab: LabDefinition = {
     function resetState(): void {
       Object.assign(state, makeDefaultState());
       pixelSample = undefined;
+      lockedPixel = undefined;
       setSceneWireframe(scene, state.showWireframe);
       rebuildVertexMarkers(scene, vertexMarkers, state.showVertices);
       refreshPanels();
@@ -1650,13 +1896,10 @@ export const renderLab: LabDefinition = {
       }
     }
 
-    function samplePixelFromEvent(event: PointerEvent): void {
-      if (!lastImageViewport || !targetRenderTarget) {
-        pixelSample = undefined;
-        pixelInspectorPanel.refresh();
-        return;
+    function imagePixelFromEvent(event: PointerEvent): { x: number; y: number } | undefined {
+      if (!lastImageViewport) {
+        return undefined;
       }
-
       const contentRect = toCssContentRect(lastImageViewport);
       const inside =
         event.clientX >= contentRect.left &&
@@ -1664,9 +1907,7 @@ export const renderLab: LabDefinition = {
         event.clientY >= contentRect.top &&
         event.clientY <= contentRect.bottom;
       if (!inside) {
-        pixelSample = undefined;
-        pixelInspectorPanel.refresh();
-        return;
+        return undefined;
       }
 
       const x = clampToSlider(
@@ -1680,20 +1921,36 @@ export const renderLab: LabDefinition = {
         state.height - 1,
       );
 
-      if (
-        state.mode === 'cpuRaster' &&
-        visualizationUsesCpuStructureOverlay(state.rasterVisualization)
-      ) {
-        pixelSample = undefined;
-        pixelInspectorPanel.refresh();
+      return { x, y };
+    }
+
+    function clearPixelSample(): void {
+      pixelSample = undefined;
+      pixelInspectorPanel.refresh();
+    }
+
+    function samplePixelAt(x: number, y: number): void {
+      if (!targetRenderTarget) {
+        clearPixelSample();
         return;
       }
 
       if (
         state.mode === 'cpuRaster' &&
-        visualizationUsesCpuRasterBuffer(state.rasterVisualization) &&
-        cpuRasterResult
+        visualizationUsesCpuStructureOverlay(state.rasterVisualization)
       ) {
+        clearPixelSample();
+        return;
+      }
+
+      if (
+        state.mode === 'cpuRaster' &&
+        visualizationUsesCpuRasterBuffer(state.rasterVisualization)
+      ) {
+        if (!cpuRasterResult) {
+          clearPixelSample();
+          return;
+        }
         const pixelIndex = y * state.width + x;
         const offset = pixelIndex * 4;
         const data = cpuRasterResult.imageData.data;
@@ -1711,6 +1968,8 @@ export const renderLab: LabDefinition = {
           rgba: [data[offset], data[offset + 1], data[offset + 2], data[offset + 3]],
           depth: Number.isFinite(depth) ? depth : undefined,
           barycentric,
+          locked: lockedPixel !== undefined,
+          trace: cpuRasterResult.traceByPixel.get(pixelIndex),
         };
         pixelInspectorPanel.refresh();
         return;
@@ -1718,8 +1977,22 @@ export const renderLab: LabDefinition = {
 
       const rgba = new Uint8Array(4);
       renderer.readRenderTargetPixels(targetRenderTarget, x, state.height - 1 - y, 1, 1, rgba);
-      pixelSample = { x, y, rgba: [rgba[0], rgba[1], rgba[2], rgba[3]] };
+      pixelSample = {
+        x,
+        y,
+        rgba: [rgba[0], rgba[1], rgba[2], rgba[3]],
+        locked: lockedPixel !== undefined,
+      };
       pixelInspectorPanel.refresh();
+    }
+
+    function samplePixelFromEvent(event: PointerEvent): void {
+      const pixel = imagePixelFromEvent(event);
+      if (!pixel) {
+        clearPixelSample();
+        return;
+      }
+      samplePixelAt(pixel.x, pixel.y);
     }
 
     function updateControlsEnabled(event: PointerEvent | WheelEvent): void {
@@ -1733,7 +2006,24 @@ export const renderLab: LabDefinition = {
 
     function handleCanvasPointerMove(event: PointerEvent): void {
       updateControlsEnabled(event);
-      samplePixelFromEvent(event);
+      if (!lockedPixel) {
+        samplePixelFromEvent(event);
+      }
+    }
+
+    function handleCanvasPointerDown(event: PointerEvent): void {
+      updateControlsEnabled(event);
+      const pixel = imagePixelFromEvent(event);
+      if (!pixel) {
+        return;
+      }
+
+      if (lockedPixel && lockedPixel.x === pixel.x && lockedPixel.y === pixel.y) {
+        lockedPixel = undefined;
+      } else {
+        lockedPixel = pixel;
+      }
+      samplePixelAt(pixel.x, pixel.y);
     }
 
     function handleCanvasWheel(event: WheelEvent): void {
@@ -1786,9 +2076,13 @@ export const renderLab: LabDefinition = {
 
       renderer.setScissorTest(false);
       updateImageOverlay(imageViewport);
+      if (lockedPixel) {
+        samplePixelAt(lockedPixel.x, lockedPixel.y);
+      }
     }
 
     resetButton.addEventListener('click', resetState);
+    canvas.addEventListener('pointerdown', handleCanvasPointerDown);
     canvas.addEventListener('pointermove', handleCanvasPointerMove);
     canvas.addEventListener('wheel', handleCanvasWheel);
     refreshPanels();
@@ -1800,6 +2094,7 @@ export const renderLab: LabDefinition = {
         disposed = true;
         cancelAnimationFrame(animationFrameId);
         resetButton.removeEventListener('click', resetState);
+        canvas.removeEventListener('pointerdown', handleCanvasPointerDown);
         canvas.removeEventListener('pointermove', handleCanvasPointerMove);
         canvas.removeEventListener('wheel', handleCanvasWheel);
         targetRenderTarget?.dispose();

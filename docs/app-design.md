@@ -45,7 +45,8 @@ Render Lab의 render mode는 실제 렌더링 백엔드를 기준으로 나뉩�
 `CPU Raster`를 선택하면 별도의 pipeline visualization으로 내부 단계를 확인합니다. CPU structure 단계는 WebGL 결과 위에 겹쳐 그리지 않고 독립된 CPU 시각화 화면으로 표시합니다.
 
 - `Vertex Projection`: mesh vertex를 직접 `Pw -> Pc -> u, v`로 투영한 뒤 vertex 위치만 표시
-- `Triangle Assembly`: projected vertex를 triangle wireframe으로 연결
+- `Frustum Clipping`: projected triangle을 WebGL과 같은 homogeneous clip volume에 맞춰 자르고 새 clip vertex를 표시
+- `Triangle Assembly`: clipping 이후 polygon을 triangle fan으로 다시 나누고 wireframe으로 연결
 - `Coverage / Barycentric`: triangle 내부 픽셀의 barycentric weight를 RGB로 시각화
 - `Depth Buffer`: z-buffer에 남은 visible depth를 grayscale로 시각화
 - `Final Color Buffer`: CPU에서 triangle 내부를 material color로 직접 채운 최종 결과
@@ -59,26 +60,32 @@ CPU Raster에서는 선택적으로 pixel grid와 pixel center overlay를 켤 �
 
 고해상도에서는 화면이 지나치게 무거워지지 않도록 center dot만 일정 간격으로 샘플링합니다.
 
+Pixel Inspector는 hover 중인 픽셀을 계속 샘플링하고, 클릭하면 같은 logical pixel을 고정합니다. CPU buffer 단계에서는 선택된 픽셀에 대해 source triangle, clipping 이후 vertex 수, 생성된 clip vertex 수, barycentric weight, depth test 결과, 최종 color write를 표시합니다.
+
 현재 v1 구현은 다음을 처리합니다.
 
 - material color 기반 flat color
+- homogeneous frustum clipping
 - triangle bounding box scan
-- projected triangle assembly visualization
+- clipped triangle assembly visualization
 - barycentric inside test
 - camera z 기반 z-buffer
 - depth buffer grayscale visualization
 - barycentric weight RGB visualization
 - actual pixel grid and sampled pixel-center overlays
+- selected pixel CPU pipeline trace
 
-아직 처리하지 않는 항목은 lighting, texture, clipping, transparency, MSAA입니다.
+아직 처리하지 않는 항목은 lighting, texture, transparency, MSAA입니다.
 
-`Vertex Projection`, `Triangle Assembly`, `Depth Buffer`, `Barycentric`은 독립 렌더러가 아니라 같은 CPU raster pipeline의 중간 계산을 교육용으로 드러내는 단계입니다.
+`Vertex Projection`, `Frustum Clipping`, `Triangle Assembly`, `Depth Buffer`, `Barycentric`은 독립 렌더러가 아니라 같은 CPU raster pipeline의 중간 계산을 교육용으로 드러내는 단계입니다.
 
 ## 렌더링 파이프라인
 
-이 앱은 전체 rasterizer를 직접 구현하지 않습니다.
+Calibration Lab은 전체 rasterizer를 직접 구현하지 않습니다.
 
 카메라 수식은 직접 만들고, 실제 mesh rasterization은 Three.js와 WebGL에 맡깁니다.
+
+Render Lab의 `CPU Raster` 모드는 교육용 subset rasterizer를 직접 구현합니다. 같은 scene mesh를 projection, clipping, triangle assembly, coverage, z-buffer, color buffer 단계로 처리하지만 lighting, texture, transparency, MSAA까지 재현하는 full renderer는 아닙니다.
 
 한 점의 projection은 개념적으로 다음 흐름입니다.
 
@@ -101,7 +108,7 @@ u = fx * X/Z + skew * Y/Z + cx
 v = fy * Y/Z + cy
 ```
 
-하지만 mesh 전체를 그릴 때는 모든 픽셀을 CPU에서 직접 칠하지 않습니다.
+Calibration Lab에서 mesh 전체를 그릴 때는 모든 픽셀을 CPU에서 직접 칠하지 않습니다.
 
 대신 같은 결과가 나오도록 OpenCV `K`, `R`, `t`를 WebGL camera matrix로 변환합니다.
 

@@ -742,6 +742,13 @@ button:hover {
   vector-effect: non-scaling-stroke;
 }
 
+.cpu-clipped-polygon {
+  fill: rgba(251, 146, 60, 0.1);
+  stroke: rgba(251, 146, 60, 0.72);
+  stroke-width: 1.1;
+  vector-effect: non-scaling-stroke;
+}
+
 .cpu-projection-edge {
   stroke: #22d3ee;
   stroke-width: 1.1;
@@ -757,6 +764,10 @@ button:hover {
   stroke-width: 1.2;
   vector-effect: non-scaling-stroke;
   opacity: 0.95;
+}
+
+.cpu-generated-clip-vertex {
+  fill: #fb923c;
 }
 
 .cpu-pixel-grid-pattern-line {
