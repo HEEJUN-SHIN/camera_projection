@@ -74,7 +74,9 @@ interface ViewportRect {
 
 export const calibrationLab: LabDefinition = {
   id: 'calibration',
-  title: 'Camera Parameter Edit',
+  title: 'Camera Projection Lab',
+  category: 'Camera Model',
+  description: 'Intrinsics, pose, projection, and calibrated WebGL camera',
   mount({ stage, controlMount, headerActions, overlayMount }) {
 stage.innerHTML = `
   <canvas id="webglCanvas"></canvas>

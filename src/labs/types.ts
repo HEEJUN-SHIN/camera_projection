@@ -13,5 +13,7 @@ export interface LabContext {
 export interface LabDefinition {
   id: string;
   title: string;
+  category?: string;
+  description?: string;
   mount(context: LabContext): MountedLab;
 }

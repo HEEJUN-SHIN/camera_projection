@@ -1541,6 +1541,8 @@ function createCpuRasterResult(
 export const renderLab: LabDefinition = {
   id: 'render',
   title: 'Render Lab',
+  category: 'Rendering',
+  description: 'WebGL reference, CPU rasterization, clipping, and pixel tracing',
   mount({ stage, controlMount, headerActions }) {
     stage.innerHTML = `
       <canvas id="renderLabCanvas"></canvas>

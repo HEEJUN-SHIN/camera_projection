@@ -13,20 +13,39 @@ if (labs.length === 0) {
 }
 
 let activeLab: MountedLab | undefined;
+let activeLabId: string | undefined;
 
 const shell = createAppShell(app, labs, activateLab);
 
+function clearLabContainers(): void {
+  shell.stage.replaceChildren();
+  shell.controlMount.replaceChildren();
+  shell.headerActions.replaceChildren();
+  shell.overlayMount.replaceChildren();
+}
+
 function activateLab(id: string): void {
+  if (id === activeLabId) {
+    return;
+  }
+
   const lab = labs.find((entry) => entry.id === id);
   if (!lab) {
     throw new Error(`Unknown lab: ${id}`);
   }
 
-  activeLab?.dispose();
-  shell.stage.replaceChildren();
-  shell.controlMount.replaceChildren();
-  shell.headerActions.replaceChildren();
-  shell.overlayMount.replaceChildren();
+  const previousLab = activeLab;
+  activeLab = undefined;
+  activeLabId = undefined;
+
+  try {
+    previousLab?.dispose();
+  } catch (error) {
+    console.error('Failed to dispose active lab before switching.', error);
+  } finally {
+    clearLabContainers();
+  }
+
   shell.setTitle(lab.title);
   shell.setActiveLab(lab.id);
 
@@ -37,6 +56,7 @@ function activateLab(id: string): void {
     overlayMount: shell.overlayMount,
     setTitle: shell.setTitle,
   });
+  activeLabId = lab.id;
 }
 
 activateLab(labs[0].id);

@@ -6,23 +6,25 @@
 
 앱 shell은 lab을 하나씩 mount하는 구조입니다.
 
-현재 등록된 lab은 `Calibration Lab`과 `Render Lab`입니다.
+현재 등록된 lab은 `Camera Projection Lab`과 `Render Lab`입니다.
 
 앞으로 projection distortion, 3DGS 관련 시각화 같은 lab을 같은 방식으로 추가할 수 있습니다.
 
-각 lab은 자기 canvas/view/control을 만들고, lab이 바뀔 때는 `dispose()`로 렌더 루프와 WebGL 리소스를 정리합니다.
+각 lab은 자기 canvas/view/control을 만들고, lab이 바뀔 때는 `dispose()`로 렌더 루프와 WebGL 리소스를 정리합니다. Shell은 전환할 때 stage, controls, header actions, overlay mount를 비운 뒤 다음 lab을 새로 mount합니다.
 
-Calibration Lab은 크게 세 영역으로 구성됩니다.
+Lab 전환은 앱 좌상단의 `Change Lab` 메뉴에서 수행합니다. 아래 control panel의 header는 현재 lab 제목과 lab-specific action만 담당합니다.
+
+Camera Projection Lab은 크게 세 영역으로 구성됩니다.
 
 - Observer View: 카메라, frustum, world object, helper를 외부 시점에서 보는 화면
 - Camera Image View: 설정된 카메라가 실제로 보는 렌더링 결과
-- Camera Parameter Edit: 물리 카메라, intrinsics, rendering, pose, point, matrix 값을 수정하고 확인하는 패널
+- Camera Projection Controls: 물리 카메라, intrinsics, rendering, pose, point, matrix 값을 수정하고 확인하는 패널
 
 Observer View는 이해를 돕기 위한 시각화 화면입니다.
 
 Camera Image View는 실제 calibrated camera로 scene을 렌더링한 결과입니다.
 
-Camera Parameter Edit는 성격이 다른 값을 분리해서 보여줍니다.
+Camera Projection Controls는 성격이 다른 값을 분리해서 보여줍니다.
 
 - Physical Camera: 센서 크기와 mm 단위 focal length
 - OpenCV Intrinsics: `K`와 관련된 픽셀 단위 값과 이미지 크기
@@ -81,7 +83,7 @@ Pixel Inspector는 hover 중인 픽셀을 계속 샘플링하고, 클릭하면 �
 
 ## 렌더링 파이프라인
 
-Calibration Lab은 전체 rasterizer를 직접 구현하지 않습니다.
+Camera Projection Lab은 전체 rasterizer를 직접 구현하지 않습니다.
 
 카메라 수식은 직접 만들고, 실제 mesh rasterization은 Three.js와 WebGL에 맡깁니다.
 
@@ -108,7 +110,7 @@ u = fx * X/Z + skew * Y/Z + cx
 v = fy * Y/Z + cy
 ```
 
-Calibration Lab에서 mesh 전체를 그릴 때는 모든 픽셀을 CPU에서 직접 칠하지 않습니다.
+Camera Projection Lab에서 mesh 전체를 그릴 때는 모든 픽셀을 CPU에서 직접 칠하지 않습니다.
 
 대신 같은 결과가 나오도록 OpenCV `K`, `R`, `t`를 WebGL camera matrix로 변환합니다.
 

@@ -9,7 +9,7 @@ The app shows the same calibrated scene from two views:
 
 It is organized as a set of labs. The current labs are:
 
-- `Camera Parameter Edit`: camera calibration and projection inspection
+- `Camera Projection Lab`: camera calibration and projection inspection
 - `Render Lab`: independent rendering playground for comparing WebGL reference output with CPU rasterization modes
 
 ## Run Locally
@@ -55,6 +55,8 @@ The main canvas is split into two panes:
 
 - `Observer View` for camera helpers and the 3D scene
 - `Camera Image View` for the calibrated render target
+
+Use the top-left `Change Lab` menu to switch between independent labs. Switching labs disposes the active lab and mounts a fresh instance of the next lab.
 
 The parameter editor is below the views and is split into focused panels:
 
